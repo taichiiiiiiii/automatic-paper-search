@@ -40,11 +40,21 @@
  *    `concurrency + lookahead` lists. When the walk reaches a job whose
  *    request has not started yet it simply sends it itself (`preempted`).
  *
+ * {@link OpenAlexPrefetcher.startChains} (#1152, the seeds stage) reads
+ * ahead differently: one chain per survey, each request sent only after the
+ * previous one of its chain answered the way that makes the walk send the
+ * next, so no request goes out that the walk would not send.
+ *
  * `PAPERPILOT_OPENALEX_PREFETCH=off` turns it off (every request is sent
  * when it is consumed, as before).
  */
 
-import { classifyOpenAlexRequest } from "../../collect/http/openalexGate.js";
+import {
+  classifyOpenAlexRequest,
+  effectiveRemainingCredits,
+  isOpenAlexUrl,
+  parseOpenAlexBudgetHeaders,
+} from "../../collect/http/openalexGate.js";
 import {
   buildRequestUrl,
   type FetchInit,
@@ -54,6 +64,7 @@ import {
 } from "../../collect/http/requestWithRetry.js";
 import { relationCacheHit } from "../shared/fetchRelated.js";
 import {
+  type OpenAlexGet,
   parseReferencedWorks,
   relatedFirstGet,
   wideReferenceIds,
@@ -65,6 +76,10 @@ import { OPENALEX_PAPER_ID_PREFIX, openalexShortId } from "./openalexWork.js";
 export const OPENALEX_PREFETCH_CONCURRENCY = 4;
 /** How many jobs ahead of the walk may be read. */
 export const OPENALEX_PREFETCH_LOOKAHEAD = 8;
+/** #1152: chains read ahead only while the daily budget has at least this
+ * many credits left: more than twice what the walk can spend on three surveys
+ * (each at most 10 mapping pages and a few reference pages, 1 credit each). */
+export const CHAIN_MIN_CREDITS = 100;
 /** Same per-attempt timeout as `openalexFetch.ts`'s `get`. */
 const PREFETCH_TIMEOUT_MS = 20_000;
 /** Same `User-Agent` as `openalexFetch.ts`'s `get`. */
@@ -82,6 +97,8 @@ export interface OpenAlexPrefetchGate {
   allows(kind: ReturnType<typeof classifyOpenAlexRequest>): boolean;
   isMemoized(url: string): boolean;
   authorize(base: Record<string, string> | undefined): Record<string, string>;
+  /** Credits left by the latest answer the walk read (`null` = unknown). */
+  readonly remainingCredits?: number | null;
 }
 
 export interface OpenAlexPrefetchStats {
@@ -102,6 +119,18 @@ export interface OpenAlexPrefetchStats {
 export interface OpenAlexPrefetchRun {
   /** Stop reading ahead, drop unread answers, log one summary line. */
   close(): OpenAlexPrefetchStats;
+}
+
+/** #1152: a run whose requests are planned one chain at a time. */
+export interface OpenAlexChainRun extends OpenAlexPrefetchRun {
+  /**
+   * The requests the walk sends for survey `index`, in its order: `gets`
+   * one after the other (each only after the previous answered 200 with a
+   * `results` array, as `mapS2PapersToOpenalex` goes on), then the
+   * reference list `then` (as `fetchRelated` asks for it). A chain that
+   * meets any other answer stops: the walk sends the rest itself.
+   */
+  chain(index: number, gets: readonly OpenAlexGet[], then: OpenAlexPrefetchJob): void;
 }
 
 interface Settled {
@@ -128,7 +157,19 @@ function isGet(init: FetchInit): boolean {
   return (init.method ?? "GET").toUpperCase() === "GET";
 }
 
-class Run implements OpenAlexPrefetchRun {
+/** `mapS2PapersToOpenalex` reads this page and goes on to the next one. */
+function resultsPage(s: Settled): boolean {
+  if (!s.ok || s.resp?.status !== 200 || !s.bodyOk) return false;
+  const b = s.body;
+  return (
+    b !== null &&
+    typeof b === "object" &&
+    !Array.isArray(b) &&
+    Array.isArray((b as Record<string, unknown>).results)
+  );
+}
+
+class Run implements OpenAlexChainRun {
   readonly stats: OpenAlexPrefetchStats = {
     jobs: 0,
     requests: 0,
@@ -147,6 +188,10 @@ class Run implements OpenAlexPrefetchRun {
   private readonly served200 = new Set<string>();
   /** URLs the walk is fetching itself right now. */
   private readonly live = new Map<string, number>();
+  /** #1152 (chains only): a 429 was answered; the walk must judge it first. */
+  private refused = false;
+  /** #1152 (chains only): least credits any answer of this run reported. */
+  private leastCredits = Number.POSITIVE_INFINITY;
 
   constructor(
     private readonly owner: OpenAlexPrefetcher,
@@ -154,23 +199,45 @@ class Run implements OpenAlexPrefetchRun {
     private readonly gate: OpenAlexPrefetchGate,
     private readonly raw: FetchLike,
     private readonly log: (msg: string) => void,
+    private readonly cacheDir: string,
+    /** #1152: send only what the walk is sure to send ({@link chain}). */
+    private readonly strict = false,
   ) {}
 
-  plan(jobs: readonly OpenAlexPrefetchJob[], cacheDir: string): void {
+  plan(jobs: readonly OpenAlexPrefetchJob[]): void {
     jobs.forEach((job, index) => {
-      if (!job.paperId.startsWith(OPENALEX_PAPER_ID_PREFIX)) return;
-      if (relationCacheHit(cacheDir, job.paperId, job.kind)) return;
-      const normalized = openalexShortId(job.paperId.slice(OPENALEX_PAPER_ID_PREFIX.length));
-      if (normalized === null) return;
-      const first = relatedFirstGet(normalized, job.kind, job.limit);
-      if (first === null) return;
-      this.stats.jobs += 1;
-      const onSettled =
-        job.kind === "references"
-          ? (s: Settled) => this.planReferenceBatches(index, normalized, s)
-          : undefined;
-      this.register(buildRequestUrl(first.url, first.params), index, onSettled);
+      this.planList(job, index);
     });
+    this.pump();
+  }
+
+  private planList(job: OpenAlexPrefetchJob, index: number): void {
+    if (!job.paperId.startsWith(OPENALEX_PAPER_ID_PREFIX)) return;
+    if (relationCacheHit(this.cacheDir, job.paperId, job.kind)) return;
+    const normalized = openalexShortId(job.paperId.slice(OPENALEX_PAPER_ID_PREFIX.length));
+    if (normalized === null) return;
+    const first = relatedFirstGet(normalized, job.kind, job.limit);
+    if (first === null) return;
+    this.stats.jobs += 1;
+    const onSettled =
+      job.kind === "references"
+        ? (s: Settled) => this.planReferenceBatches(index, normalized, s)
+        : undefined;
+    this.register(buildRequestUrl(first.url, first.params), index, onSettled);
+  }
+
+  chain(index: number, gets: readonly OpenAlexGet[], then: OpenAlexPrefetchJob): void {
+    const step = (i: number): void => {
+      const get = gets[i];
+      if (get === undefined) {
+        this.planList(then, index);
+        return;
+      }
+      this.register(buildRequestUrl(get.url, get.params), index, (s) => {
+        if (resultsPage(s)) step(i + 1);
+      });
+    };
+    step(0);
     this.pump();
   }
 
@@ -216,6 +283,26 @@ class Run implements OpenAlexPrefetchRun {
     this.queue.push(entry);
   }
 
+  /**
+   * #1152: may a chain send `url` now? Not after a 429 (the gate may close on
+   * it: the walk judges it first), and not with so little budget left that
+   * the order of the requests could decide which ones it still pays for.
+   */
+  private sureToBeSent(url: string): boolean {
+    if (this.refused) return false;
+    if (classifyOpenAlexRequest(url) !== "list") return true;
+    return (
+      Math.min(this.leastCredits, this.gate.remainingCredits ?? Number.POSITIVE_INFINITY) >=
+      CHAIN_MIN_CREDITS
+    );
+  }
+
+  private noteAnswer(s: Settled): void {
+    if (s.resp?.status === 429) this.refused = true;
+    const left = effectiveRemainingCredits(parseOpenAlexBudgetHeaders(s.resp?.headers));
+    if (left !== null && left < this.leastCredits) this.leastCredits = left;
+  }
+
   private nextEligible(): Entry | null {
     let best: Entry | null = null;
     for (const e of this.queue) {
@@ -229,6 +316,7 @@ class Run implements OpenAlexPrefetchRun {
     while (!this.closed && this.inflight < this.owner.concurrency) {
       const e = this.nextEligible();
       if (e === null) return;
+      if (this.strict && !this.sureToBeSent(e.url)) return;
       this.queue = this.queue.filter((q) => q !== e);
       // Re-check at send time: the walk may have filled the memo, or the
       // breaker may have opened, since the entry was queued.
@@ -282,6 +370,7 @@ class Run implements OpenAlexPrefetchRun {
       s = { ok: false, error };
     }
     this.inflight -= 1;
+    if (this.strict) this.noteAnswer(s);
     e.state = "done";
     try {
       e.onSettled?.(s);
@@ -318,6 +407,8 @@ class Run implements OpenAlexPrefetchRun {
     try {
       const resp = await this.raw(url, init);
       if (resp.status === 200) this.served200.add(url);
+      // Every host's requests pass here; S2's 429s say nothing about OpenAlex.
+      if (this.strict && isOpenAlexUrl(url)) this.noteAnswer({ ok: true, resp });
       return resp;
     } finally {
       const n = (this.live.get(url) ?? 1) - 1;
@@ -386,9 +477,23 @@ export class OpenAlexPrefetcher {
     if (this.gate === null) return CLOSED_RUN;
     this.run?.close();
     const log = (msg: string) => deps.logger?.info?.(msg);
-    const run = new Run(this, phase, this.gate, this.raw, log);
+    const run = new Run(this, phase, this.gate, this.raw, log, deps.cacheDir);
     this.run = run;
-    run.plan(jobs, deps.cacheDir);
+    run.plan(jobs);
+    return run;
+  }
+
+  /** #1152: like {@link start}, planned chain by chain as the walk's input
+   * becomes known ({@link OpenAlexChainRun.chain}); `null` without a gate. */
+  startChains(
+    phase: string,
+    deps: { cacheDir: string; logger?: { info?: (msg: string) => void } },
+  ): OpenAlexChainRun | null {
+    if (this.gate === null) return null;
+    this.run?.close();
+    const log = (msg: string) => deps.logger?.info?.(msg);
+    const run = new Run(this, phase, this.gate, this.raw, log, deps.cacheDir, true);
+    this.run = run;
     return run;
   }
 

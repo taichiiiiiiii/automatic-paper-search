@@ -209,7 +209,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `pipeline-prune-images.yml` | 手動のみ（`develop` だけで動く） | #1049。pipeline の古い Container image を registry から消す。既定は一覧だけ（dry run）で、`delete` を入れたときだけ消す。`pipeline-deploy.yml` と同じ environment・Cloudflare token（権限は増やさない。GitHub の `actions: read` だけ足し、deploy の run が動いている・待っている間は何も消さない。concurrency group は deploy と別）。何を残すかは `apps/pipeline/src/containerImages/prunePlan.ts` |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
-| `s2-store-fill.yml` | 手動のみ | よく引用される論文の参考文献リストを Semantic Scholar から夜（UTC 14〜20 時）に取り、非公開の R2 に置く（#1161、設計 54 §3.11）。公開はしない。pipeline Worker の受け口が閉じている間（既定）は何も取らずに止まる。`mode=purge` で置いたものを全部消す |
+| `s2-store-fill.yml` | 手動のみ | よく引用される論文の参考文献リストを Semantic Scholar から夜（UTC 14〜20 時）に取り、非公開の R2 に置く（#1161、設計 54 §3.12）。公開はしない。pipeline Worker の受け口が閉じている間（既定）は何も取らずに止まる。`mode=purge` で置いたものを全部消す |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 | `stage0-s2-probe.yml` | 手動のみ（`apps/s2-probe/scripts/stage0-probe.mjs` から） | design 56 段階 0 の S2 送信元実験（GitHub runner 側）。使い捨てで、段階 0 が終わったら削除する |
 

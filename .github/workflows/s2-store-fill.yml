@@ -1,15 +1,17 @@
 name: s2-store-fill
 run-name: "s2-store-fill: ${{ inputs.mode }} / cited > ${{ inputs.min_citations }}"
 
-# #1161 (design 54 §3.11): one night of fetching the Semantic Scholar
+# #1161 (design 54 §3.12): one night of fetching the Semantic Scholar
 # reference lists of highly cited papers into the pipeline Worker's private
 # R2, so a new theme's build can read them instead of waiting out S2's 429s.
 #
 # Dispatch-only, publishes nothing, writes nothing to the repository. It
-# works 14:00-20:00 UTC only, on the global Pacer's background lane, waits
-# while a pipeline Container runs, and ends when S2 keeps refusing. While the
-# store is closed on the Worker (S2_STORE_OPEN in apps/api/src/pipeline/
-# s2-store.ts, the default) it stops before any OpenAlex or S2 request.
+# works 14:00-20:00 UTC only (a dispatch outside fails before any request), on
+# the global Pacer's background lane, and ends when S2 keeps refusing. While a
+# pipeline Container or a theme-on-demand run is active it asks the Pacer for
+# nothing, so it never stands in a visitor's way. Kill switch: cancel the run,
+# or S2_STORE_FILL_OPEN = false in apps/api/src/pipeline/s2-store.ts (the run
+# then stops before any OpenAlex or S2 request). Filling does not open reading.
 # The lists go to R2 only, never to an artifact or the log.
 
 on:
@@ -46,6 +48,7 @@ jobs:
     timeout-minutes: 350
     permissions:
       contents: read
+      actions: read # is a theme-on-demand run active? (read-only)
     steps:
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -66,6 +69,7 @@ jobs:
           PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
           PAPERPILOT_PACER_LANE: background
           PAPERPILOT_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
           MIN_CITATIONS: ${{ inputs.min_citations }}
         run: |
           set -euo pipefail

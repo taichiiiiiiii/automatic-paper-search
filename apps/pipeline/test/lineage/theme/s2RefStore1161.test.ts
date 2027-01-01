@@ -319,6 +319,38 @@ describe("#1161 abstracts", () => {
   });
 });
 
+describe("#1161 the seeds stage's early survey fetch (#1152) gets whole lists", () => {
+  const s2 = fakeS2({ "ARXIV:2205.14135": LIST });
+  const early = async (before: (src: S2CitationSource) => Promise<unknown>) => {
+    const { s, urls } = store(encodeStoreRecord(await record(CITING, s2)));
+    const src = source(s2, s);
+    await before(src);
+    s2.urls.length = 0;
+    urls.length = 0;
+    src.startReadAhead();
+    const heard: unknown[] = [];
+    src.readAheadNow([CITING], (_i, refs) => heard.push(refs));
+    await new Promise((r) => setTimeout(r, 20));
+    const walk = await src.referenceList(CITING);
+    src.closeReadAhead();
+    return { heard, walk, storeReads: urls.length, requests: s2.urls.length };
+  };
+
+  it("a survey whose list is in the store: S2 is asked, abstracts included", async () => {
+    expect(await early(async () => {})).toEqual({
+      heard: [LIST],
+      walk: LIST,
+      storeReads: 0,
+      requests: 1,
+    });
+  });
+
+  it("also when a pair lookup took the stored list before", async () => {
+    const r = await early((src) => src.lookup(CITING, CITED));
+    expect(r).toEqual({ heard: [LIST], walk: LIST, storeReads: 0, requests: 1 });
+  });
+});
+
 describe("#1161 what is not stored, and the switch", () => {
   it("a list whose later page was refused is not stored", () => {
     const trace = { missing: [], title: null, partial: true };

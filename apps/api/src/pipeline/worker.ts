@@ -133,6 +133,7 @@ import {
   handleS2StoreAdmin,
   isS2StoreAdminPath,
   isS2StoreRead,
+  mayReadS2Store,
   type S2StoreBucket,
   serveS2Ref,
 } from "./s2-store.js";
@@ -205,10 +206,20 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
       );
     }
-    // #1161: one stored S2 reference list (the same for every run, so the
-    // Durable Object is not asked).
-    if (url !== null && isS2StoreRead(url))
-      return serveS2Ref(request, url, this.env.SHADOW_R2 as unknown as S2StoreBucket | undefined);
+    // #1161: one stored S2 reference list, only for a run that may read them
+    // (the Durable Object says so; never a visitor's run).
+    if (url !== null && isS2StoreRead(url)) {
+      const { doId, runId } = props ?? {};
+      return serveS2Ref(
+        request,
+        url,
+        this.env.SHADOW_R2 as unknown as S2StoreBucket | undefined,
+        async () =>
+          typeof doId === "string" &&
+          typeof runId === "string" &&
+          (await this.stub({ doId, runId } as RunResultProps).mayReadS2Store(runId)),
+      );
+    }
     // #1044: a verify run's source (A's release manifest and its objects): the
     // Durable Object says which release belongs to this run; the bytes come
     // from R2 and are checked against the pinned sha256s here.
@@ -386,6 +397,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       now: Date.now,
     });
     return pipelineStatus({ container: this.container(), store: this.store() });
+  }
+
+  /** #1161: whether this run may read the S2 reference-list store. */
+  async mayReadS2Store(runId: string): Promise<boolean> {
+    return mayReadS2Store(await this.store().get(), runId);
   }
 
   /** #849: the snapshot of the running run (run-result GET /v1/snapshot). */
@@ -742,6 +758,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
 interface PipelineStub extends RoutedSlotBackend {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
+  mayReadS2Store(runId: string): Promise<boolean>;
   verifySourceFor(runId: string): Promise<VerifyLookup>;
   verifyPeek(runId: string): Promise<VerifyPeek>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;

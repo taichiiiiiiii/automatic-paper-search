@@ -12,9 +12,24 @@ import { parseArgs } from "node:util";
 import { installOpenAlexGate } from "../../collect/http/openalexGate.js";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { isMain } from "../../shared/cli/isMain.js";
-import { pacerLaneFromEnv, processPacerGate } from "../shared/pacerClient.js";
+import { pacerClientFromEnv, pacerLaneFromEnv } from "../shared/pacerClient.js";
 import { S2CitationSource } from "./s2Citations.js";
-import { fillStore, HttpStoreAdmin, listHighlyCited, windowEnd } from "./s2RefFill.js";
+import {
+  BuildWatch,
+  CONTAINER_CHECK_MS,
+  fillStore,
+  GITHUB_CHECK_MS,
+  githubBuildRunning,
+  guardPacer,
+  HttpStoreAdmin,
+  listHighlyCited,
+  newFillResult,
+  PacerOffError,
+  windowEnd,
+} from "./s2RefFill.js";
+
+/** A request still waiting this long after the deadline is given up. */
+const HARD_STOP_MS = 30_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -62,9 +77,27 @@ export async function main(
   const closes = windowEnd(started);
   if (closes === null) throw new Error("outside the night window (14:00-20:00 UTC)");
   const apiKey = need("PAPERPILOT_S2_API_KEY");
+  const repository = need("GITHUB_REPOSITORY");
+  const githubToken = need("GITHUB_TOKEN");
+  const watch = new BuildWatch([
+    { everyMs: CONTAINER_CHECK_MS, running: () => admin.busy() },
+    { everyMs: GITHUB_CHECK_MS, running: () => githubBuildRunning(repository, githubToken) },
+  ]);
   // The shared Pacer is a must here: without it this run could take a
   // visitor's S2 slots.
-  const pacer = processPacerGate();
+  const pacer = pacerClientFromEnv(env, {
+    fetchImpl: guardPacer(
+      (url, init) =>
+        fetch(url, {
+          method: init.method,
+          headers: init.headers,
+          body: init.body,
+          signal: AbortSignal.timeout(init.timeoutMs),
+        }),
+      () => watch.running,
+    ),
+    trace: undefined,
+  });
   if (pacer === null) throw new Error("the global Pacer is not configured");
   if (pacerLaneFromEnv(env) !== "background") throw new Error("the Pacer lane must be background");
   // A closed store ends the run before any request to OpenAlex or S2.
@@ -79,22 +112,40 @@ export async function main(
     fetchImpl: httpFetch,
     sleep,
     apiKey,
-    globalPacer: pacer,
+    globalPacer: {
+      acquire: async (resource) => {
+        await pacer.acquire(resource);
+        // Switched off: this slot is the run's own, not the shared Pacer's.
+        if (pacer.modeOf(resource) === "own") throw new PacerOffError("the global Pacer is off");
+      },
+    },
     logger: { warn },
   });
   const deadline = new Date(Math.min(closes.getTime(), started.getTime() + maxMinutes * 60_000));
-  const result = await fillStore(
+  await watch.start();
+  const result = newFillResult();
+  const work = fillStore(
     list.papers,
     { deadline, limit },
     {
       source,
       admin,
+      buildRunning: () => watch.running,
       now: () => new Date(),
       sleep,
       paced: () => pacer.modeOf("s2") !== "own",
       logger: { warn },
     },
+    result,
   );
+  // A request can wait hours for its slot while builds run: the night ends
+  // all the same (every stored list is complete; the process exits below).
+  const hardStop = sleep(Math.max(0, deadline.getTime() - Date.now()) + HARD_STOP_MS).then(() => {
+    result.stop = "deadline";
+  });
+  await Promise.race([work, hardStop]);
+  watch.stop();
+  warn(pacer.summary());
   const { requests, rateLimited } = source.stats;
   process.stdout.write(
     `s2 store fill: ${JSON.stringify({ papers: list.papers.length, ...result, requests, rateLimited })}\n`,
@@ -104,12 +155,11 @@ export async function main(
 
 if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then(
-    (code) => {
-      process.exitCode = code;
-    },
+    // Ends the hard-stop timer and a request still waiting for its slot.
+    (code) => process.exit(code),
     (error: unknown) => {
       process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
-      process.exitCode = 1;
+      process.exit(1);
     },
   );
 }

@@ -1,5 +1,5 @@
 /**
- * #1161 (design 54 §3.11): reference lists of highly cited papers, fetched
+ * #1161 (design 54 §3.12): reference lists of highly cited papers, fetched
  * from Semantic Scholar at night and kept in the private R2 bucket, so a new
  * theme's build can read them instead of waiting out S2's 429s.
  *

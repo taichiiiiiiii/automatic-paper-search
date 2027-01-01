@@ -1,12 +1,17 @@
 /** #1161: the night-time filler: what it asks for, and when it waits or stops. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FetchLike, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
+import { PacerClient, type PacerFetch } from "../../../src/lineage/shared/pacerClient.js";
 import {
+  BuildWatch,
   type FillDeps,
   type FillPaper,
   fillStore,
+  githubBuildRunning,
+  guardPacer,
   HttpStoreAdmin,
   listHighlyCited,
+  PacerOffError,
   windowEnd,
 } from "../../../src/lineage/theme/s2RefFill.js";
 import { main } from "../../../src/lineage/theme/s2RefFillCli.js";
@@ -37,13 +42,13 @@ function world(over: Partial<{ stored: string[]; busyFor: number; stepMs: number
   const deps = {
     source,
     admin: {
-      busy: async () => busyLeft-- > 0,
       missing: async (keys: readonly string[]) =>
         keys.filter((k) => !(over.stored ?? []).includes(k)),
       put: async (key: string) => {
         put.push(key);
       },
     },
+    buildRunning: () => busyLeft-- > 0,
     now: () => new Date(t),
     sleep: async (ms: number) => {
       t += ms;
@@ -65,27 +70,30 @@ describe("#1161 fillStore", () => {
     expect(w.put).toEqual(w.asked);
   });
 
-  it("waits while a Container runs, before any request", async () => {
+  it("waits while a build runs, before any request", async () => {
     const w = world({ busyFor: 3 });
-    const r = await w.run(1);
-    expect(r).toMatchObject({ stored: 1, busyWaitMs: 180_000 });
+    expect(await w.run(1)).toMatchObject({ stored: 1, busyWaitMs: 15_000 });
   });
 
-  it("a Container that runs all night means no request at all", async () => {
+  it("a build that runs all night means no request at all", async () => {
     const w = world({ busyFor: 100_000 });
     expect((await w.run(3)).stop).toBe("deadline");
     expect(w.asked).toEqual([]);
   });
 
-  it("looks for a running Container again after a minute", async () => {
-    const w = world({ stepMs: 30_000 });
-    let checks = 0;
-    w.deps.admin.busy = async () => {
-      checks += 1;
-      return false;
+  it("looks before every paper", async () => {
+    const w = world();
+    w.deps.buildRunning = () => w.asked.length >= 2;
+    expect((await w.run(5)).stop).toBe("deadline");
+    expect(w.asked).toEqual(["W1", "W2"]);
+  });
+
+  it("ends when the Pacer is switched off while a request waits for its slot", async () => {
+    const w = world();
+    w.source.fetchForStore = async () => {
+      throw new PacerOffError("off");
     };
-    await w.run(5);
-    expect(checks).toBe(3);
+    expect(await w.run(5)).toMatchObject({ stop: "pacer_off", stored: 0 });
   });
 
   it("stops at the deadline and at the limit", async () => {
@@ -114,6 +122,144 @@ describe("#1161 fillStore", () => {
       throw new Error("down");
     };
     expect(await w.run(9)).toMatchObject({ stop: "store_failing", stored: 0, skipped: 3 });
+  });
+});
+
+describe("#1161 staying out of a visitor's way", () => {
+  it("BuildWatch: running until every check said no, and again when answers stop", async () => {
+    let now = 0;
+    let container: boolean | Error = false;
+    let github = false;
+    const watch = new BuildWatch(
+      [
+        {
+          everyMs: 5_000,
+          running: async () => {
+            if (container instanceof Error) throw container;
+            return container;
+          },
+        },
+        { everyMs: 20_000, running: async () => github },
+      ],
+      () => now,
+    );
+    expect(watch.running).toBe(true); // nothing known yet
+    await watch.look(0);
+    expect(watch.running).toBe(true);
+    await watch.look(1);
+    expect(watch.running).toBe(false);
+    github = true;
+    await watch.look(1);
+    expect(watch.running).toBe(true);
+    github = false;
+    await watch.look(1);
+    container = true;
+    await watch.look(0);
+    expect(watch.running).toBe(true);
+    container = false;
+    await watch.look(0);
+    expect(watch.running).toBe(false);
+    container = new Error("down");
+    now = 15_000;
+    await watch.look(0);
+    expect(watch.running).toBe(false);
+    now = 15_001;
+    await watch.look(0);
+    expect(watch.running).toBe(true);
+  });
+
+  it("githubBuildRunning: any run that is not completed; no answer is an error", async () => {
+    const ask = (status: number, body: unknown) =>
+      githubBuildRunning(
+        "o/r",
+        "t",
+        (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch,
+      );
+    const done = { status: "completed" };
+    expect(await ask(200, { workflow_runs: [done, done] })).toBe(false);
+    for (const status of ["queued", "in_progress", "waiting", "pending", "requested"])
+      expect(await ask(200, { workflow_runs: [done, { status }] }), status).toBe(true);
+    await expect(ask(403, {})).rejects.toThrow("403");
+    await expect(ask(200, {})).rejects.toThrow("bad answer");
+  });
+
+  it("the Pacer hears nothing while a build runs; a slot already granted is still claimed", async () => {
+    let running = true;
+    let waits = 0;
+    const ops: string[] = [];
+    const pacerFetch: PacerFetch = async (url) => {
+      const op = url.split("/").at(-1) as string;
+      ops.push(op);
+      if (op === "reserve") running = true; // a build starts right after the grant
+      const body =
+        op === "reserve"
+          ? { reservationId: "r1", waitMs: 10, intervalMs: 1_250, notBefore: 10 }
+          : { ok: true, sendWithinMs: 1_000 };
+      return { status: 200, headers: new Headers(), json: async () => body };
+    };
+    const client = new PacerClient({
+      url: "https://pacer.example",
+      token: "t",
+      lane: "background",
+      runId: "fill",
+      fetchImpl: guardPacer(pacerFetch, () => running),
+      clock: () => 0,
+      sleep: async () => {
+        waits += 1;
+        if (waits <= 5) expect(ops).toEqual([]);
+        if (waits === 5) running = false;
+      },
+    });
+    await client.acquire("s2");
+    expect(waits).toBeGreaterThanOrEqual(5);
+    expect(ops).toEqual(["reserve", "commit"]);
+    expect(client.modeOf("s2")).toBe("global");
+  });
+
+  it("a dispatch outside the window ends before any request", async () => {
+    const fetchSpy = vi.fn(async () => new Response("", { status: 500 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const env = {
+      PIPELINE_URL: "https://x.example",
+      PIPELINE_TOKEN: "t",
+      PAPERPILOT_S2_API_KEY: "k",
+      PAPERPILOT_PACER_URL: "https://p.example",
+      PAPERPILOT_PACER_TOKEN: "t",
+      PAPERPILOT_PACER_LANE: "background",
+      GITHUB_REPOSITORY: "o/r",
+      GITHUB_TOKEN: "t",
+    };
+    try {
+      for (const at of ["2027-01-10T13:59:59Z", "2027-01-10T20:00:00Z", "2027-01-10T00:30:00Z"]) {
+        vi.setSystemTime(new Date(at));
+        await expect(main([], env), at).rejects.toThrow("outside the night window");
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the store's questions are asked again after a server error, not after a refusal", async () => {
+    const answers = [502, 200];
+    let calls = 0;
+    const admin = (status: () => number) =>
+      new HttpStoreAdmin(
+        "https://x.example",
+        "t",
+        (async () => {
+          calls += 1;
+          return new Response(JSON.stringify({ busy: false }), { status: status() });
+        }) as unknown as typeof fetch,
+        async () => {},
+      );
+    expect(await admin(() => answers.shift() as number).busy()).toBe(false);
+    expect(calls).toBe(2);
+    calls = 0;
+    await expect(admin(() => 401).busy()).rejects.toThrow("401");
+    expect(calls).toBe(1);
   });
 });
 

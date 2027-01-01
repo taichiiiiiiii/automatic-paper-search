@@ -1,19 +1,22 @@
-// #1161: the private R2 store of S2 reference lists: closed by default, one
-// object per paper, readable only from a run's Container.
+// #1161: the private R2 store of S2 reference lists: filled by the operator's
+// token, read only by a rehearsal started with `s2_store`, never by a visitor's run.
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { featureEnv, parseFeatures } from "../../src/pipeline/container-env.js";
+import { featureEnv, PIPELINE_SLOTS, parseFeatures } from "../../src/pipeline/container-env.js";
+import { parseRoutedRequest, routedSpecs } from "../../src/pipeline/routed-runs.js";
 import {
   handleS2StoreAdmin,
+  mayReadS2Store,
+  S2_STORE_FILL_OPEN,
   S2_STORE_MAX_OBJECT_BYTES,
-  S2_STORE_OPEN,
   S2_STORE_READ_PATH,
   S2_STORE_REFRESH_MS,
   type S2StoreAdminDeps,
   type S2StoreBucket,
   serveS2Ref,
 } from "../../src/pipeline/s2-store.js";
+import { PROVENANCE_SHADOW_ONLY_FEATURES } from "../../src/publisher/prod-provenance.js";
 
 vi.mock("cloudflare:workers", () => {
   class Base {
@@ -99,21 +102,35 @@ function admin(over: Partial<S2StoreAdminDeps> = {}) {
 }
 
 describe("#1161 write side", () => {
-  it("is closed by default: 404, also with the right token", async () => {
-    expect(S2_STORE_OPEN).toBe(false);
-    for (const op of ["status", "missing", "put", "purge"])
-      expect((await admin({ open: undefined }).call(op)).status, op).toBe(404);
+  const ops = ["status", "missing", "put", "purge"];
+  it("is open for the filler, and 404 when switched off, also with the right token", async () => {
+    expect(S2_STORE_FILL_OPEN).toBe(true);
+    expect((await admin({ open: undefined }).post("status", {})).status).toBe(200);
+    for (const op of ops) expect((await admin({ open: false }).call(op)).status, op).toBe(404);
   });
 
-  it("the Worker's own fetch answers 404 while closed, even with PIPELINE_ENABLED", async () => {
+  it("the Worker's own fetch asks every slot, needs the token, and not PIPELINE_ENABLED", async () => {
     const worker = (await import("../../src/pipeline/worker.js")).default;
-    const request = new Request("https://w.example/api/s2-store/status", {
-      method: "POST",
-      headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-      body: "{}",
-    });
-    const env = { PIPELINE_ENABLED: "1", PIPELINE_TOKEN: TOKEN };
-    expect((await worker.fetch(request as never, env as never)).status).toBe(404);
+    let busySlot = "";
+    const ns = {
+      idFromName: (n: string) => n,
+      get: (n: string) => ({ status: async () => ({ running: n === busySlot }) }),
+    };
+    const ask = async (token: string) => {
+      const request = new Request("https://w.example/api/s2-store/status", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: "{}",
+      });
+      const env = { PIPELINE_TOKEN: TOKEN, PIPELINE: ns, SHADOW_R2: memoryBucket().bucket };
+      return worker.fetch(request as never, env as never);
+    };
+    expect((await ask("wrong")).status).toBe(401);
+    expect(await (await ask(TOKEN)).json()).toEqual({ ok: true, busy: false });
+    for (const slot of PIPELINE_SLOTS) {
+      busySlot = slot;
+      expect(await (await ask(TOKEN)).json(), slot).toEqual({ ok: true, busy: true });
+    }
   });
 
   it("needs the operator token", async () => {
@@ -162,19 +179,20 @@ describe("#1161 write side", () => {
   it("purge deletes the store only, and only when confirmed", async () => {
     const a = admin();
     await a.put();
-    a.objects.set("shadow/shadow-0/r1/lineage.json", { bytes: new ArrayBuffer(1), meta: {} });
+    const others = ["shadow/shadow-0/r1/lineage.json", "s2-store/v10/W1.json.gz", "s2-store/x"];
+    for (const k of others) a.objects.set(k, { bytes: new ArrayBuffer(1), meta: {} });
     expect((await a.post("purge", {})).status).toBe(400);
-    expect(a.objects.size).toBe(2);
+    expect(a.objects.size).toBe(4);
     const r = await a.post("purge", { confirm: "delete s2-store" });
     expect(await r.json()).toEqual({ ok: true, deleted: 1, more: false });
-    expect([...a.objects.keys()]).toEqual(["shadow/shadow-0/r1/lineage.json"]);
+    expect([...a.objects.keys()]).toEqual(others);
   });
 });
 
 describe("#1161 read side", () => {
   const HOST = "http://run-result.paperpilot.internal";
   const read = (bucket: S2StoreBucket | undefined, url: string, method = "GET") =>
-    serveS2Ref(new Request(url, { method }), new URL(url), bucket);
+    serveS2Ref(new Request(url, { method }), new URL(url), bucket, async () => true);
 
   it("serves one list with its sha256, only on the Container's host", async () => {
     const a = admin();
@@ -194,16 +212,63 @@ describe("#1161 read side", () => {
     expect((await read(undefined, `${HOST}${S2_STORE_READ_PATH}W1`)).status).toBe(503);
   });
 
-  it("the run-result entrypoint serves it from the shadow bucket", async () => {
+  const rehearsal = { runId: "r", features: { s2_store: "on" } } as const;
+  /** The run-result entrypoint, with the run record its Durable Object holds. */
+  async function entrypoint(record: Parameters<typeof mayReadS2Store>[0], down = false) {
     const a = admin();
     await a.put();
     const { RunResult } = await import("../../src/pipeline/worker.js");
+    const stub = {
+      mayReadS2Store: async (runId: string) => {
+        if (down) throw new Error("down");
+        return mayReadS2Store(record, runId);
+      },
+    };
+    const PIPELINE = { idFromString: (x: string) => x, get: () => stub };
     const entry = new RunResult(
       { props: { doId: "d", runId: "r" } } as never,
-      { SHADOW_R2: a.bucket } as never,
+      { SHADOW_R2: a.bucket, PIPELINE } as never,
     );
-    const res = await entry.fetch(new Request(`${HOST}${S2_STORE_READ_PATH}W1`));
+    return entry.fetch(new Request(`${HOST}${S2_STORE_READ_PATH}W1`));
+  }
+
+  it("the run-result entrypoint serves a rehearsal started with s2_store", async () => {
+    const res = await entrypoint(rehearsal);
+    expect(res.status).toBe(200);
     expect(await res.text()).toBe("gzip");
+  });
+
+  it.each([
+    ["a visitor's run, even with the feature", { ...rehearsal, routed: { request_id: "theme-1" } }],
+    ["a run without the feature", { runId: "r" }],
+    ["a run with the feature off", { runId: "r", features: { s2_store: "off" } } as const],
+    ["a run that is over", { ...rehearsal, endedAt: 1 }],
+    ["another run", { ...rehearsal, runId: "other" }],
+    ["no run", null],
+  ])("refuses %s", async (_n, record) => {
+    expect((await entrypoint(record)).status).toBe(403);
+  });
+
+  it("refuses when the Durable Object does not answer", async () => {
+    expect((await entrypoint(rehearsal, true)).status).toBe(403);
+  });
+
+  it("a visitor's request cannot switch the store on, and its output could not be published", () => {
+    const ok = {
+      request_id: "theme-00000000-0000-4000-8000-000000000000",
+      theme: "Gate Theme",
+      tip: "a".repeat(40),
+      tree: "b".repeat(40),
+    };
+    const req = parseRoutedRequest(ok);
+    if (req === null) throw new Error("refused");
+    expect(parseRoutedRequest({ ...ok, features: { s2_store: "on" } })).toBeNull();
+    for (const spec of Object.values(routedSpecs(req))) {
+      expect(spec.routed).toBeDefined();
+      expect(spec.features ?? {}).not.toHaveProperty("s2_store");
+      expect(featureEnv(spec.features ?? {})).not.toHaveProperty("PAPERPILOT_S2_STORE");
+    }
+    expect(PROVENANCE_SHADOW_ONLY_FEATURES).toContain("s2_store");
   });
 
   it("the pipeline's constants are the Worker's", async () => {

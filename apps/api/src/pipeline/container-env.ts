@@ -463,7 +463,7 @@ export const PIPELINE_FEATURES = {
    * off; no GitHub workflow sets it). For shadow A/B runs only. */
   s2_readahead_early: { env: "PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS", kind: "switch" },
   /** #1161: read the night-time store of S2 reference lists (CLI default
-   * off). For shadow rehearsals only until the go / no-go of design 54 §3.11. */
+   * off). For shadow rehearsals only until the go / no-go of design 54 §3.12. */
   s2_store: { env: "PAPERPILOT_S2_STORE", kind: "switch" },
 } as const;
 export type PipelineFeatureName = keyof typeof PIPELINE_FEATURES;

@@ -1,16 +1,19 @@
 /**
- * #1161 (design 54 §3.11): fills the store of S2 reference lists
+ * #1161 (design 54 §3.12): fills the store of S2 reference lists
  * (`s2RefStore.ts`) at night, most cited papers first. Everything that talks
  * to the outside is injected; `s2RefFillCli.ts` wires it.
  *
- * It is the least important user of the S2 key: it sends through the global
- * Pacer's background lane (a visitor's build goes first), one request at a
- * time, sleeps while a pipeline Container runs, works only inside the night
- * window, and ends the night when S2 keeps refusing.
+ * It is the least important user of the S2 key: one request at a time on the
+ * global Pacer's background lane, only inside the night window, and it ends
+ * the night when S2 keeps refusing. The background lane alone is not enough
+ * to stay out of a visitor's way (while a visitor's build is active it still
+ * gets one S2 slot in four), so while any build runs ({@link BuildWatch}) the
+ * filler does not even ask the Pacer for a slot ({@link guardPacer}).
  */
 import { createHash } from "node:crypto";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { requestWithRetry } from "../../collect/http/requestWithRetry.js";
+import type { PacerFetch } from "../shared/pacerClient.js";
 import { OPENALEX_WORKS_URL } from "./openalexFetch.js";
 import { workToPaperDict } from "./openalexWork.js";
 import type { S2CitationSource } from "./s2Citations.js";
@@ -27,7 +30,12 @@ import {
 export const FILL_WINDOW_UTC_HOURS = { from: 14, to: 20 } as const;
 /** Ids per `missing` question (the Worker's own cap). */
 export const FILL_IDS_PER_ASK = 100;
-const BUSY_CHECK_MS = 60_000;
+const WAIT_STEP_MS = 5_000;
+/** How often the filler looks for a running build. A Container needs more
+ * than ten seconds from its start to its first S2 request, a GitHub build
+ * about a minute, so both are seen before they send. */
+export const CONTAINER_CHECK_MS = 5_000;
+export const GITHUB_CHECK_MS = 20_000;
 const MAX_PUT_FAILURES_IN_A_ROW = 3;
 /** The model of #570 counted computer science papers from 2012 on. */
 const OPENALEX_FILTER = "primary_topic.field.id:17,publication_year:>2011";
@@ -104,12 +112,23 @@ export interface StoreAdmin {
   put(key: string, fetchedAt: string, bytes: Uint8Array): Promise<void>;
 }
 
+class StoreRefusal extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /** @throws on any answer but the expected one. */
 export class HttpStoreAdmin implements StoreAdmin {
   constructor(
     private readonly origin: string,
     private readonly token: string,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) =>
+      new Promise((r) => setTimeout(r, ms)),
   ) {}
 
   private async call(op: string, init: RequestInit): Promise<Record<string, unknown>> {
@@ -122,17 +141,25 @@ export class HttpStoreAdmin implements StoreAdmin {
     if (!res.ok) {
       await res.body?.cancel();
       const hint = res.status === 404 ? " (the store is closed on the Worker)" : "";
-      throw new Error(`s2 store ${op}: status ${res.status}${hint}`);
+      throw new StoreRefusal(`s2 store ${op}: status ${res.status}${hint}`, res.status);
     }
     return (await res.json()) as Record<string, unknown>;
   }
 
-  private json(op: string, body: unknown): Promise<Record<string, unknown>> {
-    return this.call(op, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  private async json(op: string, body: unknown): Promise<Record<string, unknown>> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.call(op, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      } catch (exc) {
+        // Closed, or a wrong token: no use asking again.
+        if (attempt >= 3 || (exc instanceof StoreRefusal && exc.status < 500)) throw exc;
+        await this.sleep(2_000 * attempt);
+      }
+    }
   }
 
   async busy(): Promise<boolean> {
@@ -170,6 +197,93 @@ export class HttpStoreAdmin implements StoreAdmin {
   }
 }
 
+/** One question "is a build running?", asked every `everyMs`. */
+export interface BuildCheck {
+  everyMs: number;
+  running: () => Promise<boolean>;
+}
+
+/** Whether any build runs, kept up to date beside the work (so reading it
+ * costs no time). No answer for three rounds counts as running. */
+export class BuildWatch {
+  private readonly clearAt: number[];
+  private readonly timers: Array<ReturnType<typeof setInterval>> = [];
+
+  constructor(
+    private readonly checks: readonly BuildCheck[],
+    private readonly now: () => number = Date.now,
+  ) {
+    this.clearAt = checks.map(() => Number.NEGATIVE_INFINITY);
+  }
+
+  get running(): boolean {
+    return this.checks.some((c, i) => this.now() - (this.clearAt[i] as number) > 3 * c.everyMs);
+  }
+
+  async look(i: number): Promise<void> {
+    const askedAt = this.now();
+    try {
+      const running = await (this.checks[i] as BuildCheck).running();
+      this.clearAt[i] = running ? Number.NEGATIVE_INFINITY : askedAt;
+    } catch {
+      // Unknown: the last "nothing runs" goes stale by itself.
+    }
+  }
+
+  /** Asks everything once, then keeps asking until {@link stop}. */
+  async start(): Promise<void> {
+    await Promise.all(this.checks.map((_, i) => this.look(i)));
+    this.checks.forEach((c, i) => {
+      this.timers.push(setInterval(() => void this.look(i), c.everyMs));
+    });
+  }
+
+  stop(): void {
+    for (const t of this.timers.splice(0)) clearInterval(t);
+  }
+}
+
+/** Whether a theme-on-demand run (a visitor's build on GitHub) is not over. */
+export async function githubBuildRunning(
+  repository: string,
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${repository}/actions/workflows/theme-on-demand.yml/runs?per_page=20`,
+    {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`GitHub answered ${res.status}`);
+  }
+  const runs = ((await res.json()) as { workflow_runs?: Array<{ status?: unknown }> })
+    .workflow_runs;
+  if (!Array.isArray(runs)) throw new Error("GitHub: bad answer");
+  return runs.some((r) => r.status !== "completed");
+}
+
+/** The Pacer client's fetch: while a build runs, a request for a slot is
+ * answered "wait" here and never reaches the Pacer, so the build finds the
+ * lane as if the filler did not exist. A slot already granted is still
+ * claimed (leaving it unclaimed would hold the lane longer). */
+export function guardPacer(fetchImpl: PacerFetch, running: () => boolean): PacerFetch {
+  return async (url, init) => {
+    if (!url.endsWith("/reserve") || !running()) return fetchImpl(url, init);
+    return {
+      status: 429,
+      headers: new Headers(),
+      json: async () => ({ ok: false, error: "build_running", retryAfterMs: WAIT_STEP_MS }),
+    };
+  };
+}
+
+/** The Pacer was switched off while a request waited for its slot. */
+export class PacerOffError extends Error {}
+
 export type FillStop =
   | "done"
   | "deadline"
@@ -193,7 +307,9 @@ export interface FillResult {
 
 export interface FillDeps {
   source: Pick<S2CitationSource, "fetchForStore" | "breaker" | "stats">;
-  admin: StoreAdmin;
+  admin: Pick<StoreAdmin, "missing" | "put">;
+  /** {@link BuildWatch.running}. */
+  buildRunning: () => boolean;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
   /** False once the global Pacer no longer spaces the requests. */
@@ -201,22 +317,19 @@ export interface FillDeps {
   logger: { warn: (msg: string) => void };
 }
 
+export function newFillResult(): FillResult {
+  return { stop: "done", seen: 0, stored: 0, storedEmpty: 0, skipped: 0, busyWaitMs: 0 };
+}
+
+/** `r` is filled in as the work goes on (the CLI reads it at its hard stop). */
 export async function fillStore(
   papers: readonly FillPaper[],
   opts: { deadline: Date; limit: number },
   deps: FillDeps,
+  r: FillResult = newFillResult(),
 ): Promise<FillResult> {
-  const r: FillResult = {
-    stop: "done",
-    seen: 0,
-    stored: 0,
-    storedEmpty: 0,
-    skipped: 0,
-    busyWaitMs: 0,
-  };
   const late = () => deps.now().getTime() >= opts.deadline.getTime();
-  const end = (stop: FillStop): FillResult => ({ ...r, stop });
-  let checkedAt = Number.NEGATIVE_INFINITY;
+  const end = (stop: FillStop): FillResult => Object.assign(r, { stop });
   let putFailures = 0;
   for (let i = 0; i < papers.length; i += FILL_IDS_PER_ASK) {
     if (late()) return end("deadline");
@@ -226,20 +339,23 @@ export async function fillStore(
       r.seen += 1;
       if (!missing.has(key)) continue;
       if (r.stored >= opts.limit) return end("limit");
-      if (deps.now().getTime() - checkedAt >= BUSY_CHECK_MS) {
-        // A build runs: leave S2 to it.
-        while (await deps.admin.busy()) {
-          if (late()) return end("deadline");
-          await deps.sleep(BUSY_CHECK_MS);
-          r.busyWaitMs += BUSY_CHECK_MS;
-        }
-        checkedAt = deps.now().getTime();
+      // A build runs: leave S2 to it.
+      while (deps.buildRunning()) {
+        if (late()) return end("deadline");
+        await deps.sleep(WAIT_STEP_MS);
+        r.busyWaitMs += WAIT_STEP_MS;
       }
       if (late()) return end("deadline");
       if (!deps.paced()) return end("pacer_off");
       // Before the request: the list is at least as new as its date.
       const fetchedAt = `${deps.now().toISOString().slice(0, 19)}Z`;
-      const fetched = await deps.source.fetchForStore(paper);
+      let fetched: Awaited<ReturnType<S2CitationSource["fetchForStore"]>>;
+      try {
+        fetched = await deps.source.fetchForStore(paper);
+      } catch (exc) {
+        if (exc instanceof PacerOffError) return end("pacer_off");
+        throw exc;
+      }
       if (deps.source.stats.forbidden > 0) return end("s2_forbidden");
       if (deps.source.breaker.trips > 0) return end("s2_refusing");
       const record =
@@ -256,6 +372,7 @@ export async function fillStore(
         putFailures = 0;
         r.stored += 1;
         if (record.s2 === null) r.storedEmpty += 1;
+        if (r.stored % 100 === 0) deps.logger.warn(`s2 store: stored=${r.stored} seen=${r.seen}`);
       } catch (exc) {
         r.skipped += 1;
         putFailures += 1;

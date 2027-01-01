@@ -1,24 +1,27 @@
-// #1161 (design 54 §3.11): the store of Semantic Scholar reference lists in
+// #1161 (design 54 §3.12): the store of Semantic Scholar reference lists in
 // the pipeline Worker's private bucket, `s2-store/v1/<W id>.json.gz`, one
 // object per paper.
 //
 //  - Write side, `/api/s2-store/{status,missing,put,purge}`: for the night
-//    workflow s2-store-fill.yml only. 404 unless S2_STORE_OPEN is true (a
+//    workflow s2-store-fill.yml only. 404 unless S2_STORE_FILL_OPEN is true (a
 //    constant: opening or closing it is a reviewed commit and a deploy; no new
 //    secret or variable), then the existing PIPELINE_TOKEN bearer. It does not
 //    need PIPELINE_ENABLED, so filling never opens the start/stop routes.
 //  - Read side, `GET /v1/s2-ref/<W id>` on the Container-only run-result host
-//    (reached through a run's intercept, no URL outside). The run reads it
-//    only with the feature `s2_store`.
+//    (reached through a run's intercept, no URL outside), and only for a live
+//    operator run started with the feature `s2_store` (mayReadS2Store). A
+//    visitor's run (`routed`) is always refused. S2_STORE_FILL_OPEN has no say
+//    in reading.
 // Nothing here is public. The objects hold no abstracts (#560).
 // Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import { tokenMatches } from "../routes/pacer.js";
 import { PIPELINE_RESULT_HOST } from "./container-env.js";
+import type { PipelineRunRecord } from "./container-run.js";
 
-/** The kill switch of the write side (default: closed). */
-export const S2_STORE_OPEN: boolean = false;
+/** The kill switch of the write side; it does not open reading. */
+export const S2_STORE_FILL_OPEN: boolean = true;
 export const S2_STORE_PREFIX = "s2-store/v1/";
 export const S2_STORE_READ_PATH = "/v1/s2-ref/";
 /** Cap of one compressed object (apps/pipeline S2_STORE_MAX_BYTES). */
@@ -70,16 +73,35 @@ export function isS2StoreRead(url: URL): boolean {
   return url.pathname.startsWith(S2_STORE_READ_PATH);
 }
 
-/** The read side: one object, with the sha256 recorded at upload. */
+/** Whether run `runId` may read the store: the live run of its slot, started
+ * by an operator with `s2_store: on`, never one a visitor's request started. */
+export function mayReadS2Store(
+  record: Pick<PipelineRunRecord, "runId" | "endedAt" | "features" | "routed"> | null,
+  runId: string,
+): boolean {
+  return (
+    record !== null &&
+    record.runId === runId &&
+    record.endedAt === undefined &&
+    record.routed === undefined &&
+    record.features?.s2_store === "on"
+  );
+}
+
+/** The read side: one object, with the sha256 recorded at upload. `allowed`
+ * asks the run's Durable Object; a failed question is a refusal. */
 export async function serveS2Ref(
   request: Request,
   url: URL,
   bucket: Pick<S2StoreBucket, "get"> | undefined,
+  allowed: () => Promise<boolean>,
 ): Promise<Response> {
   const id = url.pathname.slice(S2_STORE_READ_PATH.length);
   if (url.hostname !== PIPELINE_RESULT_HOST || url.search !== "" || !ID_RE.test(id))
     return reply({ ok: false, error: "not_found" }, 404);
   if (request.method !== "GET") return reply({ ok: false, error: "method_not_allowed" }, 405);
+  if (!(await allowed().catch(() => false)))
+    return reply({ ok: false, error: "not_this_run" }, 403);
   if (bucket === undefined) return reply({ ok: false, error: "no_bucket" }, 503);
   let obj: Awaited<ReturnType<S2StoreBucket["get"]>>;
   try {
@@ -115,7 +137,7 @@ export async function handleS2StoreAdmin(
   deps: S2StoreAdminDeps,
 ): Promise<Response> {
   const op = url.pathname.slice("/api/s2-store/".length);
-  if (!(deps.open ?? S2_STORE_OPEN) || !["status", "missing", "put", "purge"].includes(op))
+  if (!(deps.open ?? S2_STORE_FILL_OPEN) || !["status", "missing", "put", "purge"].includes(op))
     return new Response("Not Found", { status: 404 });
   if (!deps.token || deps.bucket === undefined)
     return reply({ ok: false, error: "not_configured" }, 503);

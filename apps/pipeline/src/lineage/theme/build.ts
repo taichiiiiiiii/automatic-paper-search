@@ -118,7 +118,7 @@ import {
   type DblpYearEntry,
   mergeSuspects,
 } from "./recordChronology.js";
-import type { RunTimingCollector, TimingProbe } from "./runTiming.js";
+import { arxivRequestRows, type RunTimingCollector, type TimingProbe } from "./runTiming.js";
 import {
   fallbackRateLimitTelemetryLine,
   newFallbackRateLimitTelemetry,
@@ -132,6 +132,7 @@ import { S2Expansion, type S2ExpansionOptions } from "./s2Expansion.js";
 import type { HttpS2RefStore } from "./s2RefStore.js";
 import { contextLlmSummary, newS2RelationStats, type S2RelationContext } from "./s2Relations.js";
 import { aliasesFor } from "./seedFilters.js";
+import { startSeedsOverlap } from "./seedsOverlap.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import type { TopicEmbedder } from "./topicEmbedding.js";
 import {
@@ -397,6 +398,9 @@ export interface BuildThemeLineageDeps {
    * (S2 citations with a key). `true` = on; absent/false = off (library
    * callers); the CLI turns it on unless PAPERPILOT_S2_ABSTRACT_PREFETCH=off. */
   s2AbstractPrefetch?: boolean;
+  /** #1152: read the seeds stage's surveys ahead of the walk
+   * (`seedsOverlap.ts`). Needs `openalexPrefetch` and the S2 read-ahead. */
+  seedsOverlap?: boolean;
   /** R2-77 (#674): admit influential classics the citation ceiling kept
    * out (`influentialClassics.ts`, `bfs.ts::addInfluentialClassics`).
    * `true` = on; absent/false = off (library callers); the CLI turns it on
@@ -805,6 +809,9 @@ async function buildThemeLineageLogged(
   }
   if (arxivHtml !== null) {
     const arxivClock = deps.monotonicNow ?? Date.now;
+    deps.timing?.addArxivRows((elapsedMs) =>
+      arxivRequestRows(arxivHtml.requestTimes, arxivClock(), elapsedMs),
+    );
     deps.timing?.addProbe((elapsedMs) => {
       const last = arxivHtml.lastRequestAt;
       return {
@@ -884,22 +891,55 @@ async function buildThemeLineageLogged(
     if (surveySources.length < CANONICAL_SEED_SURVEY_SOURCES) surveySources.push(p);
   }
   const refLists: ThemePaper[][] = [];
-  for (const survey of surveySources) {
-    const lists: ThemePaper[] = [];
-    if (s2Expansion !== null) {
-      lists.push(
-        ...((await s2Expansion.referencesForSeeding(survey, CANONICAL_SEED_REFERENCE_LIMIT)) ?? []),
-      );
-    }
-    if (survey.paperId.startsWith("openalex:")) {
-      try {
-        // Same limit as the BFS, which shares this (limit-agnostic) cache.
-        lists.push(...(await fetchRelated(survey.paperId, "references", width * 4, netDeps, null)));
-      } catch (exc) {
-        logger.warn(`canonical seeds: references of ${survey.paperId} unavailable: ${String(exc)}`);
+  // Same limit as the BFS, which shares this (limit-agnostic) cache.
+  const surveyRelatedLimit = width * 4;
+  // #1152: the loop below is the walk; this only has its answers ready.
+  const overlap =
+    deps.seedsOverlap === true && s2Source !== null && s2Expansion !== null
+      ? startSeedsOverlap(surveySources, {
+          source: s2Source,
+          expansion: s2Expansion,
+          prefetcher: deps.openalexPrefetch ?? null,
+          seedingLimit: CANONICAL_SEED_REFERENCE_LIMIT,
+          relatedLimit: surveyRelatedLimit,
+          cacheDir: deps.cacheDir,
+          logger,
+        })
+      : null;
+  let surveysRead = false;
+  try {
+    for (const survey of surveySources) {
+      const lists: ThemePaper[] = [];
+      if (s2Expansion !== null) {
+        lists.push(
+          ...((await s2Expansion.referencesForSeeding(survey, CANONICAL_SEED_REFERENCE_LIMIT)) ??
+            []),
+        );
       }
+      if (survey.paperId.startsWith("openalex:")) {
+        try {
+          lists.push(
+            ...(await fetchRelated(
+              survey.paperId,
+              "references",
+              surveyRelatedLimit,
+              netDeps,
+              null,
+            )),
+          );
+        } catch (exc) {
+          logger.warn(
+            `canonical seeds: references of ${survey.paperId} unavailable: ${String(exc)}`,
+          );
+        }
+      }
+      refLists.push(lists);
     }
-    refLists.push(lists);
+    surveysRead = true;
+  } finally {
+    overlap?.close();
+    // A failed build sends nothing more to S2 either.
+    if (!surveysRead) s2Source?.closeReadAhead();
   }
   const seedIdsSoFar = new Set(seeds.map((p) => p.paperId));
   // Look up the subfield of the candidates the scoped selection will judge
