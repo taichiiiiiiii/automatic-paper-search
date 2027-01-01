@@ -194,13 +194,13 @@ describe("real progress (#457)", () => {
     expect(progressPercentAt("unknown", 5)).toBe(0);
   });
 
-  it("uses the re-measured typical durations of a new field (#665)", async () => {
+  it("uses the measured typical durations of a new field on Cloudflare (#1108)", async () => {
     const { typicalStepMs } = await import("../../lib/themes-request");
     expect(typicalStepMs("dispatch")).toBe(5_000);
     expect(typicalStepMs("queue")).toBe(5_000);
-    expect(typicalStepMs("generate")).toBe(6 * 60_000);
-    expect(typicalStepMs("commit")).toBe(90_000);
-    expect(typicalStepMs("publish")).toBe(60_000);
+    expect(typicalStepMs("generate")).toBe(4 * 60_000);
+    expect(typicalStepMs("commit")).toBe(30_000);
+    expect(typicalStepMs("publish")).toBe(5 * 60_000);
     expect(typicalStepMs("zzz")).toBeNull();
   });
 
@@ -220,26 +220,29 @@ describe("real progress (#457)", () => {
     expect(progressPercentAt("generate", -5_000)).toBe(progressPercentAt("generate", 0));
   });
 
-  it("moves visibly through a measured new-field run instead of stalling or jumping (#665)", async () => {
+  it("keeps moving through the long publish step of a measured run (#1108)", async () => {
     const { progressPercentAt } = await import("../../lib/themes-request");
-    // Semantic Segmentation (run 47628731415): generate 508 s, checks 92 s,
-    // publish 47 s. generate (8-60 %) keeps moving for minutes and is near,
-    // but not at, the step end when the real stage changes.
+    // Knowledge Graph Embedding (2026-12-31): 306 s to the publishing commit,
+    // then 496 s until the page was live.
     const g60 = progressPercentAt("generate", 60_000);
-    const g240 = progressPercentAt("generate", 240_000);
-    const g508 = progressPercentAt("generate", 508_000);
+    const g300 = progressPercentAt("generate", 300_000);
     expect(g60).toBeGreaterThan(12);
-    expect(g240 - g60).toBeGreaterThan(10);
-    expect(g508).toBeGreaterThan(40);
-    expect(g508).toBeLessThan(59.5);
-    // a warm re-run (generate ~70-150 s) still shows real movement
-    expect(progressPercentAt("generate", 150_000)).toBeGreaterThan(20);
-    // automatic checks (60-82 %): 92 s
-    expect(progressPercentAt("commit", 92_000)).toBeGreaterThan(70);
-    expect(progressPercentAt("commit", 92_000)).toBeLessThan(81.5);
-    // publish (82-98 %): 47 s
-    expect(progressPercentAt("publish", 47_000)).toBeGreaterThan(88);
-    expect(progressPercentAt("publish", 47_000)).toBeLessThan(97.5);
+    expect(g300 - g60).toBeGreaterThan(10);
+    expect(g300).toBeLessThan(41.5);
+    // Every minute of the publish step is visible: it used to sit at 97.5 % from
+    // the fourth minute on.
+    for (let min = 1; min <= 8; min += 1) {
+      const step =
+        progressPercentAt("publish", min * 60_000) -
+        progressPercentAt("publish", (min - 1) * 60_000);
+      expect(step, `minute ${min}`).toBeGreaterThan(1);
+    }
+    expect(progressPercentAt("publish", 496_000)).toBeGreaterThan(80);
+    expect(progressPercentAt("publish", 496_000)).toBeLessThan(95);
+    // A request GitHub takes over: generate 508 s (run 47628731415) still waits
+    // below the next step, and a 92 s check step does not stall at its start.
+    expect(progressPercentAt("generate", 508_000)).toBeLessThan(41.5);
+    expect(progressPercentAt("commit", 92_000)).toBeGreaterThan(45);
     // queue/dispatch take ~5 s: done well before the next step starts
     expect(progressPercentAt("queue", 5_000)).toBeGreaterThan(6);
   });
