@@ -228,7 +228,7 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し・影の preview `cf-shadow`（`cf-shadow-preview`）（environment `cloudflare-pages-deploy` に置く） | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | 全体 Pacer（design 56 段階 1）の認証トークン。本番の Worker の secret `PACER_TOKEN` と同じ値。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、`theme-on-demand`・`regen-themes`・`collect-weekly`・`conference-lineage-regen`・`pacer-measure` が Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy.yml` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture.yml` も snapshot を置くときに読む | ✅ |
-| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | ✅ |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`・`pipeline-prune-images.yml`。無ければ deploy と削除の前に止まる） | ✅ |
 | `PAPERPILOT_INGEST_TOKEN` | 段階 3 の取り込みの影と P の再生の知らせの bearer。Worker `paperpilot-themes` の secret `PUBLISHER_INGEST_TOKEN` と同じ値。`regen-themes`・`theme-feeds`・`collect-weekly`（変数 `PAPERPILOT_INGEST_SHADOW` が `on` のとき）と `theme-on-demand`・`conference-on-demand`・`conference-lineage-regen`（変数 `PAPERPILOT_REPLAY_SHADOW` が `on` のとき）が使う | ✅ |
 | `PAPERPILOT_GEMINI_API_KEY` | 家系図の予備の分類器（任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | 週次収集の Stage 4（任意） | 未登録 |
@@ -245,6 +245,8 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `PAPERPILOT_ARXIV_HTML` | arXiv の HTML から引用文を取るか（`on`） | ✅ |
 | `PAPERPILOT_CROSSREF_REFERENCES` | Crossref で参考文献を補うか（`on`。テーマの家系図だけ） | ✅ |
 | `PAPERPILOT_DBLP_VENUES` | DBLP で venue を直すか（`on`。テーマの家系図だけ） | ✅ |
+| `PAPERPILOT_INGEST_SHADOW` | 段階 3 の取り込みの影のスイッチ。ちょうど `on` のときだけ `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` job が動く | ✅ |
+| `PAPERPILOT_REPLAY_SHADOW` | 段階 3 の P の再生の知らせのスイッチ。ちょうど `on` のときだけ `theme-on-demand`・`conference-on-demand`・`conference-lineage-regen` の `ingest-shadow` job が動く | ✅ |
 
 未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は、workflow が参照するだけの任意の変数です（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
 
