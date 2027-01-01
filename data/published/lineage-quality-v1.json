@@ -980,6 +980,37 @@
       }
     },
     {
+      "collection_id": "conference:emnlp-2026",
+      "kind": "conference",
+      "slug": "emnlp-2026",
+      "label": "EMNLP 2026",
+      "path": "emnlp-2026/lineage.json",
+      "availability": "unavailable",
+      "audit_status": "unknown",
+      "publication_tier": "blocked",
+      "freshness": "stale",
+      "generated_at": null,
+      "snapshot_date": "2027-01-01",
+      "node_count": 0,
+      "edge_count": 0,
+      "artifact_schema_version": null,
+      "input_sha256": null,
+      "audit": {
+        "fixture_sha256": null,
+        "evaluated_at": "2026-12-31T15:44:55Z",
+        "actor": "ci:audit-v1",
+        "checks": [
+          {
+            "name": "artifact_present",
+            "status": "unknown",
+            "observed": 0,
+            "expected": 1,
+            "evidence": []
+          }
+        ]
+      }
+    },
+    {
       "collection_id": "conference:iccv-2025",
       "kind": "conference",
       "slug": "iccv-2025",
