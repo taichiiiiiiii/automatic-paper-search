@@ -2256,7 +2256,7 @@
         "Timo Aila"
       ],
       "kinds": [],
-      "citation_count": 14426,
+      "citation_count": 14427,
       "github_stars": 1109,
       "tldr": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new…",
       "short_abstract": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new architecture leads to an automatically learned, unsupervised separation of high-level attributes (e.g., pose and identity when trained on human faces) and stochastic variation in the generated images (e.g., freckles, hair), and it enables intuitive, scale-specific control of the synthesis. The new generator improves the state-of-the-art in terms of traditional distribution quality metrics, leads to demonstrably better interpolation properties, and also better disentangles the latent factors of variation. To quantify interpolation quality and disentanglement, we propose two new, automated methods that are applicable to any generator architecture. Finally, we introduce a new, highly varied and high-quality dataset of human faces.",
@@ -3442,7 +3442,7 @@
       ],
       "kinds": [],
       "citation_count": 2466,
-      "github_stars": 504,
+      "github_stars": 0,
       "tldr": "We observe that despite their hierarchical convolutional nature, the synthesis process of typical generative adversarial networks depends…",
       "short_abstract": "We observe that despite their hierarchical convolutional nature, the synthesis process of typical generative adversarial networks depends on absolute pixel coordinates in an unhealthy manner. This manifests itself as, e.g., detail appearing to be glued to image coordinates instead of the surfaces of depicted objects. We trace the root cause to careless signal processing that causes aliasing in the generator network. Interpreting all signals in the network as continuous, we derive generally applicable, small architectural changes that guarantee that unwanted information cannot leak into the hierarchical synthesis process. The resulting networks match the FID of StyleGAN2 but differ dramatically in their internal representations, and they are fully equivariant to translation and rotation even at subpixel scales. Our results pave the way for generative models better suited for video and animation.",
       "arxiv_id": "2106.12423",
@@ -3458,7 +3458,6 @@
           "10.48550/arxiv.2106.12423"
         ]
       ],
-      "github_url": "https://github.com/rosinality/alias-free-gan-pytorch",
       "seed_paper_id": "e7f8d94e57281c95260b24c14f3f7f2cdafaa4af"
     },
     {
@@ -6760,11 +6759,11 @@
     {
       "src": "openalex:W2173520492",
       "dst": "openalex:W2566832195",
-      "rel": "contrasts",
-      "relation": "contrasts",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Stacked Generative Adversarial …」(2017) は 「Unsupervised Representation Lea…」(2015) と異なる手法を取ると述べている（引用元の論文の要旨から規則で判定）。要旨: \"Unlike the original GAN that uses a single noise vector to represent all the variations, our SGAN decomposes variations into multiple levels and gradually resolves uncertainties in the top-down generative process.\"",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Stacked Generative Adversarial …」(2017) は 「Unsupervised Representation Lea…」(2015) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"It can be viewed as a plain unconditional DCGAN model [47] and serves as the ultimate baseline.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -6773,7 +6772,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-context",
-          "sha256": "b2d85da003d4762391e16e897f1d6e27e3d45d952fc4498a3833f0abafc673ee"
+          "sha256": "9798c6a40962006926488924fb2a0a495fc3bbe6ce0dc387c5b4181c8ce0ca20"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -6784,14 +6783,14 @@
         }
       },
       "citation": {
-        "function": "contrasts",
-        "basis": "abstract_sentence",
-        "rule": "abstract_contrast",
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
         "intents": [
           "background"
         ],
         "influential": false,
-        "quote_sha256": "854e8cde9445f536ea0ca8671b8da8031f90eada1ed2e6a4cba9c80243f7e46d"
+        "quote_sha256": "8c9a32cfa4a5b1f4fa9fdaa8f1356adec6b35a84419db10e7e00325eef3184b9"
       }
     },
     {
@@ -13486,11 +13485,11 @@
     {
       "src": "openalex:W2432004435",
       "dst": "openalex:W2566832195",
-      "rel": "contrasts",
-      "relation": "contrasts",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Stacked Generative Adversarial …」(2017) は 「Improved Techniques for Trainin…」(2016) と異なる手法を取ると述べている（引用元の論文の要旨から規則で判定）。要旨: \"Unlike the original GAN that uses a single noise vector to represent all the variations, our SGAN decomposes variations into multiple levels and gradually resolves uncertainties in the top-down generative process.\"",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Stacked Generative Adversarial …」(2017) は 「Improved Techniques for Trainin…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Our SGAN obtains a score of 8.59± 0.12, outperforming AC-GAN [44] (8.25± 0.07) and Improved GAN [54] (8.09±0.07).\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -13499,7 +13498,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-context",
-          "sha256": "670c37894e7403e9954b87cb003a04a8ffae3b1ca7c7a10d708d34db762f947b"
+          "sha256": "7134e0a72f0fdad2649feb86b0977f6a53fc5233f58b29985792bfdc7afd6087"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -13509,16 +13508,17 @@
           "schema_version": "relation-classification-v1"
         }
       },
+      "s2_signal": "influential_methodology",
       "citation": {
-        "function": "contrasts",
-        "basis": "abstract_sentence",
-        "rule": "abstract_contrast",
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
         "intents": [
           "background",
           "methodology"
         ],
         "influential": true,
-        "quote_sha256": "854e8cde9445f536ea0ca8671b8da8031f90eada1ed2e6a4cba9c80243f7e46d"
+        "quote_sha256": "87aeec1a84659687f12f61ffb2381a5433ff865fa50e46252d0ac14588d42971"
       }
     },
     {
@@ -40509,11 +40509,11 @@
     {
       "src": "openalex:W2995327724",
       "dst": "openalex:W4312453532",
-      "rel": "contrasts",
-      "relation": "contrasts",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Efficient Geometry-aware 3D Gen…」(2022) は 「Analyzing and Improving the Ima…」(2020) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"First, unlike most existing 3D GANs, we directly leverage a 2D CNN-based feature generator, i.e., StyleGAN2 [29], removing the need for inefﬁcient 3D convolutions on explicit voxel grids.\"",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Efficient Geometry-aware 3D Gen…」(2022) は 「Analyzing and Improving the Ima…」(2020) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Our model demonstrates signiﬁcant improvements in FID across both datasets, bringing the 3D GAN to near the same level as StyleGAN2 512 2 (2.97 for FFHQ [29] and 2.99 for Cats [26]) while also maintaining state-of-the-art view consistency,…\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -40532,17 +40532,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "citation": {
-        "function": "contrasts",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "e5a7ded9b2d7b2699c3e9b03c7b318acfc5149878cafaf27c5b45aa4d46740a3"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W2995327724",
@@ -42457,11 +42447,11 @@
     {
       "src": "openalex:W3037567775",
       "dst": "openalex:W2964245526",
-      "rel": "contrasts",
-      "relation": "contrasts",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Temporal Generative Adversarial…」(2017) は 「Wasserstein GAN」(2017) と異なる手法を取ると述べている（引用元の論文の要旨から規則で判定）。要旨: \"Unlike existing Generative Adversarial Nets (GAN)-based methods that generate videos with a single generator consisting of 3D deconvolutional layers, our model exploits two different types of generators: a temporal generator and an image g…\"",
+      "rationale": "「Temporal Generative Adversarial…」(2017) は 「Wasserstein GAN」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In this paper we adopt a recently proposed Wasserstein GAN (WGAN) which tackles the instability, however, we observed that our model still has sensitivity to a hyperparameter of WGAN.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -42470,7 +42460,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-context",
-          "sha256": "7d361636481a4241df866aa55625016a879d902bc01d6779d56982d4fd4e012b"
+          "sha256": "2e938b4b5605b16e65291e85b69f2a7905f1446fe929f200a70c2b3e97c176b6"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -42480,17 +42470,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "citation": {
-        "function": "contrasts",
-        "basis": "abstract_sentence",
-        "rule": "abstract_contrast",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "c5db16942d6fe40b6a814cdca7751d3425dbc940fc792818971682e5497fee17"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W3037567775",
@@ -44173,7 +44153,7 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2027-01-01T10:08:43.062000Z",
+    "generated_at": "2027-01-01T11:23:15.117000Z",
     "provenance_breakdown": {
       "s2_context_rule": 977,
       "api_citation": 186,
