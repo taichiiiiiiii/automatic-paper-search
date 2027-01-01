@@ -83,7 +83,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     name: "pages",
     events: ["push", "workflow_dispatch"],
     title: "any-for-push",
-    postReleaseJobs: [],
+    postReleaseJobs: ["post-publish-alert"],
     sideJobs: [],
   },
   {

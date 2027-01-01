@@ -15,6 +15,9 @@
  * post-cutover layout regardless of today's `LAYOUT_MODE`), so this is
  * the single enumeration both assertions check against.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { relLayout } from "@paperpilot/core/layout";
 import { describe, expect, it } from "vitest";
 import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
@@ -23,6 +26,24 @@ const rel = relLayout("p5");
 
 /** Every directory a build-time apps/web reader resolves through layoutFor(). */
 const BUILD_TIME_READ_DIRS: readonly string[] = [rel.published, `${rel.config}/conference-copy`];
+
+/** #1166: the files outside apps/web that its source imports by a relative path. */
+function importedFromOutside(): string[] {
+  const root = getRepoRoot();
+  const web = join(root, "apps/web");
+  const out = new Set<string>();
+  for (const dir of ["app", "components", "lib", "scripts"]) {
+    for (const e of readdirSync(join(web, dir), { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || !/\.tsx?$/.test(e.name)) continue;
+      const source = readFileSync(join(e.parentPath, e.name), "utf-8");
+      for (const m of source.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)) {
+        const path = relative(root, join(e.parentPath, m[1] as string));
+        if (!path.startsWith(join("apps", "web") + sep)) out.add(path.split(sep).join("/"));
+      }
+    }
+  }
+  return [...out].sort();
+}
 
 function admitPaths(): string[] {
   const doc = readWorkflow("pages-release.yml");
@@ -58,6 +79,17 @@ describe("M1: admit/pages paths cover every enumerable build-time read dir", () 
     for (const dir of BUILD_TIME_READ_DIRS) {
       const covered = paths.some((p) => p === dir || p === `${dir}/**`);
       expect(covered, `pages.yml paths ${JSON.stringify(paths)} do not cover "${dir}"`).toBe(true);
+    }
+  });
+
+  it("#1166: every file the site imports from outside apps/web starts and orders a release", () => {
+    const files = importedFromOutside();
+    expect(files).toContain("data/config/theme_adjacent_nodes.json");
+    for (const f of files) {
+      const covers = (p: string) => f === p || f.startsWith(`${p}/`);
+      expect(admitPaths().some(covers), `ADMIT_PATHS: ${f}`).toBe(true);
+      const globs = pagesPushPaths().map((p) => p.replace(/\/\*\*$/, ""));
+      expect(globs.some(covers), `pages.yml paths: ${f}`).toBe(true);
     }
   });
 });

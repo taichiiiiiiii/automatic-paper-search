@@ -11,11 +11,13 @@ import {
 } from "@paperpilot/core/served-paths";
 import { vi } from "vitest";
 import { fromRows, Publisher } from "../../src/durable/publisher-object.js";
+import { readObjectsOnce } from "../../src/publisher/reads.js";
 import { GATE_IDS, GATE_VERDICT_SCHEMA } from "../../src/publisher/rules.js";
 import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
 import { tellBreaker } from "../../src/theme-route/breaker-alert.js";
 import type { StepRunner } from "../../src/theme-route/drive.js";
-import { gitHubHands, type RouteWorkflow } from "../../src/theme-route/github.js";
+import { freshKeeper } from "../../src/theme-route/fresh.js";
+import { gitHubHands, patReader, type RouteWorkflow } from "../../src/theme-route/github.js";
 import { runPatrol } from "../../src/theme-route/patrol.js";
 import {
   driveVisitor,
@@ -40,17 +42,19 @@ const gitBlob = (s: string) =>
     .update(s)
     .digest("hex");
 
-/** A private R2 bucket: get / head / put with create-only `onlyIf`. */
+/** A private R2 bucket: get / head / put with `onlyIf` (create-only, or the etag read). */
 export class Bucket implements ReleaseBucket {
   data = new Map<string, string>();
   meta = new Map<string, Record<string, string>>();
   puts: string[] = [];
+  etag = (key: string) => sha256(this.data.get(key) ?? "");
   async get(key: string) {
     const t = this.data.get(key);
     if (t === undefined) return null;
     const b = new TextEncoder().encode(t);
     return {
       customMetadata: this.meta.get(key),
+      etag: this.etag(key),
       size: b.byteLength,
       text: async () => t,
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
@@ -59,8 +63,15 @@ export class Bucket implements ReleaseBucket {
   async head(key: string) {
     return this.data.has(key) ? { key } : null;
   }
-  async put(key: string, value: string, options?: { onlyIf?: Headers }) {
-    if (options?.onlyIf?.get("if-none-match") === "*" && this.data.has(key)) return null;
+  async put(
+    key: string,
+    value: string,
+    options?: { onlyIf?: Headers | { etagMatches: string } },
+  ): Promise<unknown | null> {
+    const only = options?.onlyIf;
+    if (only instanceof Headers) {
+      if (only.get("if-none-match") === "*" && this.data.has(key)) return null;
+    } else if (only && !(this.data.has(key) && this.etag(key) === only.etagMatches)) return null;
     this.puts.push(key);
     this.data.set(key, value);
     return { key };
@@ -114,6 +125,8 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     >,
     pagesOnPush: true,
     loseDispatch: false,
+    /** The KV key `theme_fresh` (#1158); missing = off. */
+    themeFresh: null as string | null,
     /** A GitHub build looks at develop here, and again at its promote. */
     checkout: new Map<number, boolean>(),
     /** What happens as time goes by; a test may put its own around it. */
@@ -450,6 +463,15 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     fetch: fetchImpl,
     now: Date.now,
     onSite: async (slug: string) => w.site.has(slug),
+    fresh: freshKeeper({
+      kv: { get: async (key) => (key === "theme_fresh" ? w.themeFresh : null) },
+      shadow,
+      prod,
+      reader: () => readObjectsOnce(patReader(env, fetchImpl)),
+      // Not `Date.now` itself: a test may start another fake clock.
+      now: () => Date.now(),
+      log,
+    }),
     tell: () => tellBreaker({ ledger, alert: (...a) => alert(...a), kv: base.patrolDeps.kv, log }),
     alert,
     log,

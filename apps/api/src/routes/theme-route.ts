@@ -6,6 +6,9 @@
 // `pat_check {}` reads GitHub with GH_DISPATCH_PAT and changes nothing;
 // `pat_check {start_tests: true}` also starts tests.yml on develop, and can start
 // nothing else (theme-route/pat-check.ts).
+// `fresh?slug=` shows and `fresh_drop {slug}` ends, at once and for good, what
+// readers get of a theme before the site has it (#1158, lib/theme-fresh.ts). Both
+// work whatever the switch says and without the ledger.
 //
 // Gates, in order (each fails closed), with the Publisher's operator token (no
 // new secret):
@@ -22,6 +25,16 @@
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import type { RouteOp, ThemeRouteBackend } from "../lib/route-ledger.js";
+import {
+  dropFresh,
+  FRESH_NAMES,
+  freshBucketOf,
+  freshBytes,
+  isLive,
+  readFreshRecord,
+} from "../lib/theme-fresh.js";
+import { readFreshMode } from "../lib/theme-fresh-mode.js";
+import { isSlug } from "../lib/theme-route.js";
 import { readCode } from "../theme-route/github.js";
 import type { PatCheck } from "../theme-route/pat-check.js";
 import type { HeldVersion } from "../theme-route/release.js";
@@ -43,12 +56,17 @@ export const OPERATOR_ROUTE_OPS = [
 type OperatorOp = (typeof OPERATOR_ROUTE_OPS)[number];
 /** Not an op of the ledger: it never reaches it. */
 export const PAT_CHECK = "pat_check";
+export const FRESH = "fresh";
+export const FRESH_DROP = "fresh_drop";
+const OTHER_OPS: readonly string[] = [PAT_CHECK, FRESH, FRESH_DROP];
+const READS: readonly string[] = ["state", FRESH];
 
 export interface ThemeRouteDeps {
   themeRoute?: (env: Env) => ThemeRouteBackend;
   /** Why the test run does not release the version; null = it does. */
   releaseProblem?: (env: Env, version: HeldVersion, runId: number) => Promise<string | null>;
   patCheck?: (env: Env, startTests: boolean) => Promise<PatCheck>;
+  now?: () => number;
   log?: (message: string) => void;
 }
 
@@ -58,8 +76,8 @@ export function createThemeRouteHandler(
   return async function handleThemeRoute(request, env, op) {
     const expected = env.PUBLISHER_TOKEN;
     if (
-      !(op === PAT_CHECK || OPERATOR_ROUTE_OPS.includes(op as OperatorOp)) ||
-      request.method !== (op === "state" ? "GET" : "POST") ||
+      !(OTHER_OPS.includes(op) || OPERATOR_ROUTE_OPS.includes(op as OperatorOp)) ||
+      request.method !== (READS.includes(op) ? "GET" : "POST") ||
       typeof expected !== "string" ||
       expected.length === 0
     ) {
@@ -70,7 +88,7 @@ export function createThemeRouteHandler(
       return reply({ ok: false, error: "unauthorized" }, 401);
     }
     let body: Record<string, unknown> = {};
-    if (op !== "state") {
+    if (!READS.includes(op)) {
       if (!contentTypeAllowed(request)) {
         return reply({ ok: false, error: "invalid_content_type" }, 415);
       }
@@ -88,6 +106,8 @@ export function createThemeRouteHandler(
       body = parsed as Record<string, unknown>;
     }
     if (op === PAT_CHECK) return patCheck(body, env);
+    if (op === FRESH) return freshState(new URL(request.url).searchParams.get("slug"), env);
+    if (op === FRESH_DROP) return freshDrop(body, env);
     try {
       if (!deps.themeRoute) throw new TypeError("no route ledger");
       const ledger = deps.themeRoute(env);
@@ -109,6 +129,43 @@ export function createThemeRouteHandler(
       return reply({ ...answer }, answer.ok ? 200 : 503);
     } catch {
       return reply({ ok: false, error: "check_failed" }, 503);
+    }
+  }
+
+  async function freshState(slug: string | null, env: Env): Promise<Response> {
+    if (!isSlug(slug)) return reply({ ok: false, error: "invalid_slug" }, 400);
+    const now = (deps.now ?? Date.now)();
+    try {
+      const bucket = freshBucketOf(env);
+      const { mode, key } = await readFreshMode(env.CONFIG_KV);
+      const record = (await readFreshRecord(bucket, slug))?.record ?? null;
+      const live = record !== null && isLive(record, now);
+      let files_ok: boolean | null = null;
+      if (record !== null && "files" in record) {
+        files_ok = true;
+        // One at a time: the Worker has 128 MB.
+        for (const name of FRESH_NAMES)
+          await freshBytes(bucket, record.files[name]).catch(() => {
+            files_ok = false;
+          });
+      }
+      return reply({ ok: true, mode, key, now, record, live, files_ok }, 200);
+    } catch {
+      return reply({ ok: false, error: "fresh_unreadable" }, 503);
+    }
+  }
+
+  async function freshDrop(body: Record<string, unknown>, env: Env): Promise<Response> {
+    const { slug } = body;
+    if (Object.keys(body).join() !== "slug" || !isSlug(slug))
+      return reply({ ok: false, error: "invalid_body" }, 400);
+    const dropped_at = (deps.now ?? Date.now)();
+    try {
+      await dropFresh(freshBucketOf(env), slug, dropped_at);
+      return reply({ ok: true, slug, dropped_at }, 200);
+    } catch {
+      // Not known to be down: the operator repeats it, or sets the switch to off.
+      return reply({ ok: false, error: "not_dropped" }, 503);
     }
   }
 

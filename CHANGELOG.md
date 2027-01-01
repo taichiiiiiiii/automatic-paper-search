@@ -12,6 +12,32 @@ follows [Semantic Versioning](https://semver.org/) and the
 - いつもの `pages.yml` の公開は後から必ず続き、正しい元のまま。先出しが落ちても今の時間に戻るだけ。
 - 文書だけで、コード・スイッチ・本番は変えていない。見せ始める前にオーナーの承認が 1 つ要る（D-57-72）。
 
+### Added — 新しいテーマを、サイトに出る前に R2 から読む口（Worker 側。スイッチは切のまま）（#1167、Refs #1158・#570）
+
+- develop に commit したテーマの 4 ファイルを、Worker が commit と同じバイトだと確かめて記録し、`GET /api/themes/fresh` と `/api/themes/fresh/file` で返せるようにした（設計 57 §19.10）。
+- KV の鍵 `theme_fresh` が `on` のときだけ返す。無い・読めない・形が違うときは切で、今の公開の動きは変わらない。画面はまだ使わない。
+- 運用者は 1 件ずつ、すぐに下げられる（`fresh_drop`）。develop から消えたテーマは見回りが下げ、記録は 30 分（延ばしても 24 時間）で切れる。
+
+### Fixed — 「similar to how one would extend …」のたとえを「発展」と読まない（Refs #1123）
+
+- 一般のやり方とのたとえの中で、量（context length など）を extend すると言うだけの文を、「発展」の根拠にしない。引用先そのものを extend する文と、ほかの「build on …」は今までどおり。
+- #1147 のレビューの残り: 「While X …, our application of …」と別の名前への対比が同じ組にある時は弱い線にする。「departs from」「free from」などの後の部品を、取り入れた部品と読まない。引用先の要旨で名前の一覧の先頭にあるだけの名前を、その論文自身の名前と数えない。
+- 公開中の線を全文で比べ直し、変わるのは NeurIPS 2025 の The Llama 3 Herd of Models → Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence の 1 本だけ（弱い → 強いは 0）。直るのは NeurIPS 2025 の作り直しの後。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-91）。
+
+### Changed — 文書・テストだけの merge が挟まっても、Cloudflare で作ったテーマを先に公開する（Refs #1166・#1148・#570）
+
+- 最後の公開の後に `docs/`・一番上の `*.md`・`apps/api/test/`・`apps/pipeline/test/` だけを変えた commit や merge があっても、速い道を使う。develop の本線を 1 段ずつ見て、merge は本線との差の全体で判定する。ほかのファイル・symlink・実行可能ファイルが 1 つでもあれば、今までどおり全部の検査の道。2 週間の記録でのリプレイでは、速い道になる時間が 27% → 42%。
+- テーマを配備した後に失敗し、続く全部の検査の道も終わらなかったときも、`post-publish` の Issue で知らせる。人が直した版が全部の検査を通って公開されたら、その Issue を閉じる。
+- `data/config/theme_adjacent_nodes.json`（サイトの中身を変える）だけの変更でも公開が始まるようにした。Worker の見張りの一覧も同じにした。
+
+### Changed — Cloudflare で作ったテーマも、全テストを待たずに先に公開する（Refs #1148・#570）
+
+- 最後に記録された公開から後が Publisher の App の commit だけで、変わったのがテーマのデータだけのとき、`pages.yml` は読者を守る検査（web build・data-only の検査・監査・build 出力を読むテスト）の後に公開し、全テストは公開の後に流す。commit からサイトまで約 500 秒 → 約 95 秒の見込み（本番での 1 回目は未確認）。
+- どの commit についても、作者・GitHub の署名・親・変えたファイルを機械で確かめる。人の commit や merge が 1 つでも挟まる、API が読めない、検査が赤、ロールバックの後、のどれでも、同じ run で今までの全部の検査の道に戻る。
+- 公開の後の全テストが通らなければ、GitHub で作ったテーマと同じ Issue（`post-publish`）で知らせる。自動では戻さない。
+- 公開の基準・関門のコード・Worker は変えていない（Container の配備は要らない）。
+
 ### Changed — テーマの生成の「種を決める段」で、総説どうしの待ちを重ねた（#1152、#570）
 
 - 前の総説を OpenAlex で対応づけている間に、次の総説の参考文献を S2 から取る。S2 は 1 本の列のまま。同じ応答なら家系図もキャッシュも同じ。見込みは中央値で約 14 秒（計算。本番では未計測）。`PAPERPILOT_SEEDS_OVERLAP=off` で止められる。
