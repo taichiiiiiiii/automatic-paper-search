@@ -165,6 +165,8 @@ const alerts = (kind?: string) =>
   state().alerts.filter((a) => kind === undefined || a.kind === kind);
 
 interface WorldOpts {
+  /** #1151: more served files, the same in T and in V's release. */
+  more?: Record<string, string>;
   form?: "candidate" | "release";
   aggregatesMatch?: boolean | null;
   /** T's alpha file with V's bytes but another mode (the #1055 review low). */
@@ -182,6 +184,7 @@ function seedWorld(opts: WorldOpts = {}) {
     // #1073: alpha is new to T (prod publishes only themes develop lacks).
     ...(opts.alphaModeAtT ? { [ALPHA]: { mode: opts.alphaModeAtT, content: vAlpha } } : {}),
     [theme("beta")]: lineage(5, 5),
+    ...opts.more,
   };
   // #1075 review: the new-theme look reads the alias file too (not a served file).
   // #1108: and the block list.
@@ -1794,6 +1797,47 @@ describe("#1073/#1067: the look before the develop update and the wait after it,
     });
     expect(refWrites()).toEqual([]);
     expect(alerts("job_failed")).toHaveLength(1);
+  });
+});
+
+describe("#1151: the copy into the prod bucket", () => {
+  it("large objects one at a time, small ones side by side", async () => {
+    const big = (c: string) => `"${c.repeat(1_000_001)}"\n`;
+    seedWorld({
+      more: { [theme("g1")]: big("a"), [theme("g2")]: big("b"), [theme("g3")]: big("c") },
+    });
+    const held = { big: 0, small: 0 };
+    const most = { big: 0, small: 0 };
+    const get = async (key: string) => {
+      const o = await shadowBucket.get(key);
+      const size = o!.size > 1_000_000 ? "big" : "small";
+      held[size] += 1;
+      most[size] = Math.max(most[size], held[size]);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      held[size] -= 1;
+      return o;
+    };
+    // Only the copy is watched: it starts after the commit is made.
+    let copying = false;
+    const bucket = {
+      get: (key: string) => (copying ? get(key) : shadowBucket.get(key)),
+      head: (key: string) => shadowBucket.head(key),
+      put: () => Promise.reject(new Error("read only")),
+    } as unknown as ReleaseBucket;
+    const watched = {
+      get: (key: string) => prodBucket.get(key),
+      head: (key: string) => {
+        copying = true;
+        return prodBucket.head(key);
+      },
+      put: (key: string, v: string, o?: { onlyIf?: Headers }) => prodBucket.put(key, v, o),
+    } as unknown as ReleaseBucket;
+    expect(await runProdPublish(deps({ bucket, prodBucket: watched }), input())).toMatchObject({
+      ok: true,
+    });
+    expect(most.big).toBe(1);
+    expect(most.small).toBeGreaterThan(1);
+    expect(most.small).toBeLessThanOrEqual(6);
   });
 });
 

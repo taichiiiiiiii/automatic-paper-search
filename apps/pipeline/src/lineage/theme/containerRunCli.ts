@@ -649,10 +649,14 @@ export async function uploadOutputs(
   return report;
 }
 
+/** #1150: how many release objects a verify run sends at once (the other forms send one by one). */
+export const VERIFY_RELEASE_UPLOADS = 6;
+
 /**
  * #890: uploads a passing verdict's shadow release: every object first
- * (`PUT /v1/release/object/<sha256>`, sequentially, with putOutput's
- * retries), then the draft (`PUT /v1/release/draft`). The Worker writes the
+ * (`PUT /v1/release/object/<sha256>`, up to `concurrency` at once, with
+ * putOutput's retries), then, once every one of them is answered, the draft
+ * (`PUT /v1/release/draft`). The Worker writes the
  * manifest only after the summary, and only when every object of the draft
  * was stored — a failed object upload just means no version (report only).
  * Prints one line with the counts.
@@ -663,9 +667,10 @@ export async function uploadRelease(
   fetchImpl: typeof fetch = fetch,
   write: (line: string) => void = (line) => process.stdout.write(line),
   putOpts: Parameters<typeof putOutput>[3] = {},
+  concurrency = 1,
 ): Promise<{ objects: number; stored: number; draft: number | null }> {
   let stored = 0;
-  for (const o of release.objects) {
+  const putObject = async (o: ReleaseBundle["objects"][number]) => {
     const r = await putOutput(
       new URL(`${RUN_RELEASE_OBJECT_PREFIX}${o.sha256}`, resultUrlText).toString(),
       { name: `object/${o.sha256.slice(0, 12)}`, bytes: o.bytes },
@@ -677,7 +682,12 @@ export async function uploadRelease(
       process.stderr.write(
         `container-run: release object ${o.sha256.slice(0, 12)} not stored (status ${r.status ?? "none"}${r.error ? ` ${r.error}` : ""})\n`,
       );
-  }
+  };
+  const waiting = release.objects.values();
+  const sendRest = async () => {
+    for (const o of waiting) await putObject(o);
+  };
+  await Promise.all(Array.from({ length: concurrency }, sendRest));
   const draft = await putOutput(
     new URL(RUN_RELEASE_DRAFT_PATH, resultUrlText).toString(),
     { name: "release-draft", bytes: Buffer.from(JSON.stringify(release.draft), "utf-8") },
@@ -1237,7 +1247,8 @@ export async function runVerify(
   write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
   write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (deps.url !== null) {
-    if (g.release !== null) await uploadRelease(deps.url, g.release, deps.fetchImpl, write);
+    if (g.release !== null)
+      await uploadRelease(deps.url, g.release, deps.fetchImpl, write, {}, VERIFY_RELEASE_UPLOADS);
     if (g.verdict !== null) {
       const uploaded = await uploadOutputs(
         deps.url,
