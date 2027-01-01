@@ -710,6 +710,41 @@ describe("the site does not show it (§19.9.8)", () => {
     await sound("visible");
     expect((await w.ledger("breaker")).body.breaker).toBe("closed");
   });
+  // #1148: pages.yml puts an App commit on the site first and runs the full tests
+  // afterwards, so the run goes on for minutes, and may end red, with the theme live.
+  const liveAfter = (ms: number) => {
+    w.deps.onSite = async () => {
+      const [run] = w.runs1.filter((r) => r.file === "pages.yml");
+      return run !== undefined && Date.now() - run.created_at >= ms;
+    };
+    w.hands.onSite = w.deps.onSite;
+  };
+  it.each(cases)("live while pages.yml still runs: visible then (alone: %s)", async (alone) => {
+    await w.take();
+    liveAfter(1.5 * MIN);
+    await w.drive(engine, alone ? { step: "apply-1", when: "after" } : undefined);
+    if (alone) {
+      await w.later(5 * MIN);
+      await w.patrol();
+    }
+    expect(await state()).toBe("visible");
+    expect(w.runs1.find((r) => r.file === "pages.yml")?.conclusion).toBeNull();
+    expect(w.started("pages.yml")).toBe(1);
+    await sound("visible");
+  });
+  it("live, and the full tests are red only then: no re-run, no breaker, no mark", async () => {
+    await w.take();
+    w.results["pages.yml"] = ["failure"];
+    liveAfter(8 * MIN);
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    const [run] = w.runs1.filter((r) => r.file === "pages.yml");
+    await w.later(10 * MIN);
+    await w.patrol();
+    expect(run?.conclusion).toBe("failure");
+    await sound("visible");
+    expect((await w.row())?.stuck ?? null).toBeNull();
+    expect((await w.ledger("breaker")).body.breaker).toBe("closed");
+  });
   it("green, and the site is 3 minutes behind: no re-run", async () => {
     await w.take();
     const done = () => w.runs1.find((r) => r.file === "pages.yml" && r.conclusion === "success");
