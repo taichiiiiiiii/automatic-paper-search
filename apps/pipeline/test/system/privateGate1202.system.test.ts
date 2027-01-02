@@ -22,6 +22,7 @@ const realJson = (rel: string) => JSON.parse(readFileSync(join(getRepoRoot(), re
 const T0: string = realJson("data/published/lineage-quality-v1.json").as_of;
 const after = (s: number) =>
   new Date(Date.parse(T0) + s * 1_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** A paper of the build's denylist (theme/seedFilters.ts). */
 const DENIED: string = realJson("data/config/lineage_denylist.json").paper_ids[0];
 
 interface Edge {
@@ -46,19 +47,6 @@ interface Trap {
   plant: (d: Doc) => void;
 }
 const TRAPS: Trap[] = [
-  {
-    name: "a paper of the denylist as a focus paper",
-    gate: "G4",
-    cli: "auditLineageQualityCli.ts",
-    says: /denylisted lib paper marked as focus/,
-    plant: (d) => {
-      const old = d.nodes.find((n) => n.is_focus === true && n.id !== d.root)!.id;
-      const swapped = JSON.stringify(d).replaceAll(JSON.stringify(old), JSON.stringify(DENIED));
-      Object.assign(d, JSON.parse(swapped));
-      d.nodes.sort((a, b) => cmp(a.id, b.id));
-      d.edges.sort((a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.relation, b.relation));
-    },
-  },
   {
     name: "focus papers of another topic",
     gate: "G6",
@@ -159,6 +147,22 @@ describe("#1202: the real audits catch the same lineages in both forms", () => {
     const pub = await gate("public", () => {});
     const priv = await gate("private", () => {});
     expect(pub.v.failures).toEqual([]);
+    expect(pub.v.verdict).toBe("pass");
+    expect(priv.v).toEqual(pub.v);
+  });
+
+  it("a denylist paper: no gate looks for it in a theme, in either form", async () => {
+    // The denylist is applied while A builds (seeds, references, classics), by the
+    // same code for both. Row 6's audit leaves theme lineages out of its targets.
+    const plant = (d: Doc) => {
+      const old = d.nodes.find((n) => n.is_focus === true && n.id !== d.root)!.id;
+      const swapped = JSON.stringify(d).replaceAll(JSON.stringify(old), JSON.stringify(DENIED));
+      Object.assign(d, JSON.parse(swapped));
+      d.nodes.sort((a, b) => cmp(a.id, b.id));
+      d.edges.sort((a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.relation, b.relation));
+    };
+    const pub = await gate("public", plant);
+    const priv = await gate("private", plant);
     expect(pub.v.verdict).toBe("pass");
     expect(priv.v).toEqual(pub.v);
   });
