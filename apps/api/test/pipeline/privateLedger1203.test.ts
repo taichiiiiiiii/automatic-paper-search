@@ -22,6 +22,7 @@ import {
 } from "../../src/pipeline/cost-permit.js";
 import {
   PRIVATE_BUILD_LIMIT_MS,
+  PRIVATE_DAY_ATTEMPTS_MAX,
   PRIVATE_DAY_MAX,
   PRIVATE_MONTH_MAX,
   PRIVATE_WAIT_LIMIT_MS,
@@ -311,6 +312,42 @@ describe("#1203: the month's count", () => {
     expect(p.row(99)).toBeUndefined();
     await p.cancel(15);
     expect((await p.accept(99)).ok).toBe(true);
+  });
+
+  it("50 requests a day reach the cost ledger, given back or not; the next day works", async () => {
+    const p = privateWorld();
+    for (let n = 1; n <= PRIVATE_DAY_ATTEMPTS_MAX; n += 1) {
+      const yes = await p.accept(n);
+      expect(yes.ok, `${n}`).toBe(true);
+      // Repeated while it is open, and after its end: the same request.
+      expect(await p.accept(n)).toEqual(yes);
+      await p.cancel(n);
+      expect(await p.accept(n)).toEqual({ ok: false, error: "closed" });
+    }
+    const full = { used: 0, today: 0, attempts_today: 50, attempts_max: 50 };
+    expect(await p.ledger.state()).toMatchObject(full);
+    const asked = vi.spyOn(p.s0.object, "costReserve");
+    const rows = p.rows().length;
+    expect(rows).toBe(PRIVATE_DAY_ATTEMPTS_MAX);
+    expect(await p.accept(51)).toEqual({ ok: false, error: "day_full" });
+    p.evict();
+    expect(await p.accept(51)).toEqual({ ok: false, error: "day_full" });
+    expect([p.row(51), p.rows().length, asked.mock.calls.length]).toEqual([undefined, rows, 0]);
+    vi.setSystemTime(Date.parse("2027-01-11T00:00:00Z") - 1);
+    expect(await p.accept(51)).toEqual({ ok: false, error: "day_full" });
+    vi.setSystemTime(Date.parse("2027-01-11T00:00:00Z"));
+    expect((await p.accept(51)).ok).toBe(true);
+    expect(await p.ledger.state()).toMatchObject({ today: 1, attempts_today: 1 });
+  });
+
+  it("one the cost step refused is an attempt too; one refused before it is not", async () => {
+    const p = privateWorld();
+    vi.spyOn(p.s0.object, "costReserve").mockResolvedValue({ ok: false, error: "cost_busy" });
+    for (const n of [1, 1, 2]) await p.accept(n);
+    for (let i = 0; i < 3; i += 1) await p.accept(3, 0);
+    expect(await p.ledger.state()).toMatchObject({ today: 0, attempts_today: 2 });
+    p.store.set("attempts", { day: 5 });
+    expect(await p.accept(4)).toEqual({ ok: false, error: "day_full" });
   });
 
   it("ended rows say the month, never a time or the build, and go after the next month", async () => {

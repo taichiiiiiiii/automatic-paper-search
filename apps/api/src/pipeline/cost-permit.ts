@@ -315,7 +315,7 @@ const addRow = (m: CostMonth, id: string, row: PermitRow) => {
 
 export type PermitAnswer =
   | { ok: true }
-  /** `cost_busy` (#1203, a private lineage only): there is room once open work ends. */
+  /** `cost_busy` (#1203, a private lineage only): there may be room once open work ends. */
   | { ok: false; error: "cost_ceiling" | "cost_busy" | "permit_closed" };
 
 /** Holds the worst case. Repeating an ask changes nothing. */
