@@ -66,6 +66,7 @@ import {
   startOfflineSession,
 } from "../shared/offlineReplay.js";
 import { buildProvider } from "../shared/providerFactory.js";
+import { arxivBackgroundEnabled } from "./arxivBackground.js";
 import {
   ARXIV_HTML_FILENAME,
   type ArxivHtmlStats,
@@ -559,6 +560,8 @@ export function optInEvidenceDeps(
           pacer: processArxivPacer(),
           prefetchSeeds:
             env[ARXIV_HTML_PREFETCH_ENV]?.trim().toLowerCase() !== "off" && !offlineRun(env),
+          // #1206: PAPERPILOT_ARXIV_BACKGROUND=off waits for each page in the walk.
+          background: arxivBackgroundEnabled(env),
         }
       : null,
     crossref: switchOn(env, CROSSREF_ENV, warn)

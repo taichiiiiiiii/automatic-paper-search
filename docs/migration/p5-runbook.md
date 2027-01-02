@@ -1321,6 +1321,24 @@ start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を�
    `ok: true`、`data_commit` = `base_tip` = T、`files` のパスと sha256 が R2 の `shadow/shadow-0/<runId>/gate.json` の `files` と同じ。object は `objects/sha256/<sha256>` で `wrangler r2 object get` できる。
 5. 後片付けは上と同じ（`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。影のバケットの `objects/`・`releases/` は追記だけで消さない（版の記録）。
 
+### arXiv のページを横で読む（#1206）: 戻し方と測り方
+
+家系図をたどる処理は、arXiv のページを待たずに先へ進む（設計 54 §3.12）。既定で on。できる家系図は、同じ答えなら on と off で同じ（例外は §3.12 の表の「使わなかった先読みが断られた時」だけ）。**関門のコードの組（drift set）が変わるので、merge の後に `pipeline-deploy.yml` が要る。** それまで Container は前の image のまま動く。
+
+**前の動きに戻す**（☐ 承認。image は作り直さない。次に始まる run から効く）:
+
+- Container: `cd apps/api && printf %s off | pnpm exec wrangler secret put PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。もう一度 on にするのは `pnpm exec wrangler secret delete PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。ちょうど `off` の時だけ効く。deploy では変わらない。
+- GitHub: `gh variable set PAPERPILOT_ARXIV_BACKGROUND --body off`。戻すのは `gh variable delete PAPERPILOT_ARXIV_BACKGROUND`。
+- 確かめ方: on の run のログには `arxiv html background: pairs=… waited=… replaced=… walk_blocked_s=…` の 1 行があり、`timing.cli.phases_ms` に `arxiv_wait` がある。off なら両方とも無い。
+
+**測り方**（☐ 承認。deploy の後。公開しない練習で、1 分野ずつ）: Neural Architecture Search → Meta-Learning → Image Super-Resolution。前の記録がある 3 分野で、縮みが大きい・中くらい・ほとんど無い見込みの順。
+
+1. すぐ下の「早めの S2 先読みの A/B（#1037）」と同じ形の body で、`--theme` を替え、`features` から `s2_readahead_early` を外す。deploy の直後の最初の run は数えない。
+2. 1 分野につき off と on を交互に 2 組以上。off は上の secret で切り替える（本番の run にも効く）。終わったら必ず消す。
+3. 見る数: `summary.duration`、`phases_ms` の各段と `arxiv_wait`、`arxiv_blocked_ms`、`s2_walk_ms`、`s2_backoff_429_ms`、`s2_429`、`arxiv_pages`。S2 の 429 の回り方で 1 本ごとに数十秒ゆれるので、1 組では決めない。
+4. 判定: 差の中央値が 10 秒以上なら残す。遅くなる分野が続く、`arxiv_pages` が増える、家系図の違いが off どうしの違いより大きい、のどれかなら off に戻して #1206 に書く。
+5. 途中の版（S5）の判断には、on の run の `phases_ms.arxiv_wait` を使う。途中の版が完成より早く出せるのは、この長さまで。今までの目安は「中央値で 40 秒以上縮むなら進める」。
+
 ### 早めの S2 先読みの A/B（#1037）
 
 descendants の組を最初から S2 の先読みに渡すスイッチ `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS`（既定 off）を、影の run だけで on にして時間を比べる。先読みは答えをためるだけなので、同じ答えなら出力は on/off で同じ（`s2ReadAheadEarly1037.test.ts`）。offline の再生（snapshot）では CLI が必ず off にする。

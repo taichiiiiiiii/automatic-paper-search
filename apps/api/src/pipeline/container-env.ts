@@ -42,6 +42,10 @@ export interface PipelineEnv extends EgressEnv {
   /** #1194: `off` (default) / `record` / `enforce` (cost-permit.ts). A Worker
    * secret like PIPELINE_ENABLED, so a deploy does not change it. */
   COST_PERMIT?: string;
+  /** #1206: `off` = every run's walk waits for each arXiv page, as before
+   * #1206 (the lineage is the same). Anything else, or unset: the image's
+   * default (on). A Worker secret, so no new image is needed. */
+  PIPELINE_ARXIV_BACKGROUND?: string;
 }
 
 /** The image's ENTRYPOINT (docker/pipeline/Dockerfile). `start()` runs the
@@ -680,6 +684,9 @@ export const CONTAINER_KEY_PLACEHOLDERS = [
   ["PAPERPILOT_GITHUB_TOKEN", "EGRESS_GITHUB_TOKEN"],
 ] as const;
 
+/** #1206: the theme CLI's own name of the switch (pinned equal by a test). */
+export const PIPELINE_ARXIV_BACKGROUND_ENV = "PAPERPILOT_ARXIV_BACKGROUND";
+
 export type ContainerEnvResult =
   | { ok: true; env: Record<string, string> }
   | { ok: false; error: "pacer_origin_missing" | "pacer_token_missing" };
@@ -706,6 +713,7 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
     PAPERPILOT_PACER_RUN_ID: `cf-${spec.runId}`,
   };
   if (egressPacerEnabled(env)) out.PAPERPILOT_EGRESS_PACER_HEADER = "1";
+  if (env.PIPELINE_ARXIV_BACKGROUND === "off") out[PIPELINE_ARXIV_BACKGROUND_ENV] = "off";
   // #884: the wrapper's own (PAPERPILOT_RUN_*: never passed to the theme CLI).
   if (spec.gate !== undefined) {
     out[PIPELINE_GATE_TIP_ENV] = spec.gate.tip;

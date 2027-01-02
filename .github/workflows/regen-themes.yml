@@ -242,6 +242,8 @@ jobs:
           # pool via the contact mail, <= 3 in flight), DBLP SPARQL venues.
           PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
           PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}
+          # #1206: repo variable `off` = the walk waits for each page (same lineage).
+          PAPERPILOT_ARXIV_BACKGROUND: ${{ vars.PAPERPILOT_ARXIV_BACKGROUND || 'on' }}
           PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
           PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
           # R2-35: ranked descendant search (one S2 bulk search per theme +

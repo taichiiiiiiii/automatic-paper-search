@@ -2519,3 +2519,11 @@ object が先、記録が最後で、記録は 1 回の書き込み。だから*
 - サイトに出た後の残り 10 分は、develop を見直さない。その間の取り下げも `fresh_drop` を先に行う。
 - 1 つの isolate で 10 秒に 300 回まで読む。超えたら「無い」と答える（今の時間に戻るだけ）。
 - `fresh_drop` の印を消す口は作っていない。消すのは、運用者が R2 の `fresh/v1/<slug>.json` を手で消すとき。
+
+#### 19.10.14 arXiv のページを横で読む（#1206、設計 54 §3.12）
+
+新しいテーマの A の生成は、arXiv のページを待つ間にほかの仕事を進める。A・V・公開の順番、渡すもの、時間の上限は変えない。A の終わりが早くなる分だけ、全体が早くなる。
+
+- A に渡す env は、Worker の secret `PIPELINE_ARXIV_BACKGROUND` がちょうど `off` の時だけ 1 つ増える（`PAPERPILOT_ARXIV_BACKGROUND=off`）。依頼の本文と run の記録（`features`）には入らない。家系図が同じなので、出どころの確かめは変えない。
+- 関門のコードの組に `arxivBackground.ts` が増えた。配備するまで、前の image は `image_stale` になり、新しいテーマは GitHub で作る。
+- run の要約に `s2_walk_ms` と `phases_ms.arxiv_wait` が増えた。大きさの上限（2048 B）は同じ。

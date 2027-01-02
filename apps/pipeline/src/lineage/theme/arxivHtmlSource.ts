@@ -276,6 +276,14 @@ export class ArxivHtmlContextSource {
   /** #605: a prefetch was refused (429 / 403 / 5xx): no more requests. */
   private prefetchRefused = false;
   private prefetchStopped = false;
+  /** #1206: {@link abandon} was called: no further request starts. */
+  private abandoned = false;
+  /** #1206: the request the demand path waits for, and the prefetched pages it
+   * asked for ({@link stopPrefetch} must not drop those). */
+  private asked: ArxivTicket<RawFetch> | null = null;
+  private readonly demanded = new Set<string>();
+  /** #1206: whether the page asked for now still waits for its slot. */
+  private waitingForSlot: (() => boolean) | null = null;
   readonly stats: ArxivHtmlStats = {
     lookups: 0,
     cacheHits: 0,
@@ -367,7 +375,8 @@ export class ArxivHtmlContextSource {
       this.prefetchTimes.set(id, times);
       const ticket = this.pacer.schedule<RawFetch>(
         async () => {
-          if (this.prefetchStopped || this.prefetchRefused || this.stats.blocked) return null;
+          const dropped = this.prefetchStopped && !this.demanded.has(id);
+          if (dropped || this.abandoned || this.prefetchRefused || this.stats.blocked) return null;
           const got = await this.request(id, times);
           if (got.kind === "response" && refuses(got.status)) {
             this.prefetchRefused = true;
@@ -397,6 +406,20 @@ export class ArxivHtmlContextSource {
         this.prefetchedPages.delete(id);
       }
     }
+  }
+
+  /** #1206: the build failed while pages were read beside the walk: a request
+   * that has not started is not sent. */
+  abandon(): void {
+    this.abandoned = true;
+    this.asked?.cancel();
+    this.stopPrefetch();
+  }
+
+  /** #1206: ms the page asked for now will at least still wait (0 = its request
+   * is on its way, or no page is asked for). */
+  slotWaitMs(): number {
+    return this.waitingForSlot?.() === true ? this.pacer.nextSlotInMs() : 0;
   }
 
   /** One GET of the page (no pacing here: callers hold the pacer). */
@@ -440,7 +463,10 @@ export class ArxivHtmlContextSource {
     if (!t) return null;
     this.prefetchedPages.delete(id);
     t.promote();
+    this.demanded.add(id);
+    this.asked = t;
     const got = await t.promise;
+    this.asked = null;
     if (got !== null) {
       this.stats.prefetchUsed += 1;
       const times = this.prefetchTimes.get(id);
@@ -550,7 +576,9 @@ export class ArxivHtmlContextSource {
     // seed prefetch of this page has already started (the walk then waits
     // only for that response, so the pacer's slot would overstate the idle
     // time and let the S2 read-ahead send while the walk is busy) or is done.
-    const ticket = this.prefetchedPages.get(id)?.state();
+    const prefetched = this.prefetchedPages.get(id);
+    const ticket = prefetched?.state();
+    this.waitingForSlot = () => prefetched?.state() === "queued";
     if (this.deps.onDemandWait && ticket !== "started" && ticket !== "done") {
       const idle = this.pacer.nextSlotInMs();
       if (idle > 0) this.deps.onDemandWait(idle);
@@ -561,32 +589,41 @@ export class ArxivHtmlContextSource {
     const askedAt = clock();
     let got = await this.takePrefetched(id);
     if (got === null) {
-      if (this.prefetchRefused) {
+      if (this.prefetchRefused || this.abandoned) {
         // arXiv refused a prefetch: honour the stop for the whole run.
         this.stats.blocked = true;
+        this.waitingForSlot = null;
         return "blocked";
       }
       // Re-checked when the request is due: a prefetch may be refused while
       // this demand waits for the pacer.
       const queuedAt = clock();
       const { times, onSlot } = this.newTimes("demand");
-      got = await this.pacer.run(
+      let waiting = true;
+      this.waitingForSlot = () => waiting;
+      const own = this.pacer.schedule<RawFetch>(
         async () => {
+          waiting = false;
           this.time.demandPacerWaitMs += clock() - queuedAt;
-          return this.prefetchRefused ? null : this.request(id, times);
+          return this.prefetchRefused || this.abandoned ? null : this.request(id, times);
         },
         PRIORITY_DEMAND,
         onSlot,
       );
+      this.asked = own;
+      got = await own.promise;
+      this.asked = null;
       times.used = got !== null;
       this.time.demandBlockedMs += clock() - askedAt;
       if (got === null) {
         this.stats.blocked = true;
+        this.waitingForSlot = null;
         return "blocked";
       }
     } else {
       this.time.demandBlockedMs += clock() - askedAt;
     }
+    this.waitingForSlot = null;
     this.stats.fetches += 1;
     if (got.kind === "error") {
       this.stats.failed += 1;
