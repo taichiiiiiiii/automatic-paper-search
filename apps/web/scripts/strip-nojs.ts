@@ -23,6 +23,7 @@
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNoAccountRoutes } from "./account-guard";
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "out");
 
@@ -64,6 +65,9 @@ export function stripScripts(html: string): string {
 }
 
 async function main(): Promise<void> {
+  // First postbuild step. Called from here because apps/web/package.json is
+  // part of the publication gate's code set (#1196).
+  assertNoAccountRoutes(OUT_DIR, process.env.PAPERPILOT_ACCOUNT_SCREENS);
   let stripped = 0;
   for (const rel of await listNoJsRoutes(OUT_DIR)) {
     const file = join(OUT_DIR, rel, "index.html");
