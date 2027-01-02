@@ -31,6 +31,7 @@ import type { LLMProvider } from "../../collect/llm/provider.js";
 import type { GitHubApiDeps } from "../../collect/signals/githubApi.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import { citationDetailEnabled } from "../classify/citationFunction.js";
+import type { DerivedEdge } from "../classify/classify.js";
 import { isPaperId, LINEAGE_ARTIFACT_VERSION, validateLineageArtifact } from "../contract/v1.js";
 import {
   BuildCompleteness,
@@ -40,6 +41,7 @@ import {
 } from "../fetch-state/completeness.js";
 import { FallbackProvider, type LabelledUsage, usageOf } from "../llm/fallback.js";
 import { fetchRelated } from "../shared/fetchRelated.js";
+import { ArxivBackground } from "./arxivBackground.js";
 import {
   ArxivHtmlContextSource,
   type ArxivHtmlStats,
@@ -476,6 +478,11 @@ export interface BuildThemeLineageDeps {
      * see `ArxivHtmlContextSource.prefetch`). Default off (the CLI turns
      * it on; `PAPERPILOT_ARXIV_HTML_PREFETCH=off` disables it). */
     prefetchSeeds?: boolean;
+    /** #1206: read the pages beside the walk instead of inside it
+     * (`arxivBackground.ts`; same pages, order, spacing and lineage; no-LLM
+     * builds only). Default off (the CLI turns it on;
+     * `PAPERPILOT_ARXIV_BACKGROUND=off` disables it). */
+    background?: boolean;
     /** #702 (#605 D6a): called once at the end of the build with a snapshot
      * of the run's arXiv HTML stats. The CLI records `budgetSkips > 0` as
      * `arxiv_html_truncated` in `--result-json` so theme-on-demand.yml can
@@ -735,14 +742,32 @@ async function buildThemeLineageLogged(
           maxFetches: deps.arxivHtml.maxFetches,
           crawlDelayMs: deps.arxivHtml.crawlDelayMs,
           pacer: deps.arxivHtml.pacer ?? null,
-          // #669: the S2 read-ahead sends while the walk waits for arXiv.
-          onDemandWait: (ms) => s2Source.noteWalkIdle(ms),
+          // #669: the S2 read-ahead sends while the walk waits for arXiv
+          // (#1206: with the pages read beside the walk, only while it does).
+          onDemandWait: (ms) => {
+            if (arxivBackground === null || arxivBackground.walkWaiting) s2Source.noteWalkIdle(ms);
+          },
           // #527: keep the budget for pages that backed a strong edge last time.
           priorityIds: priorityArxivIdsFromLineage(
             output !== null ? output : themeLineagePath(deps.docsRoot, slug),
           ),
           logger,
         });
+  // #1206: read the pages beside the walk (no-LLM builds: with a model the
+  // page decides whether it is asked).
+  const arxivBackground: ArxivBackground<DerivedEdge> | null =
+    s2Source !== null && arxivHtml !== null && deps.arxivHtml?.background === true && noLlm
+      ? new ArxivBackground<DerivedEdge>({
+          clock: deps.monotonicNow ?? Date.now,
+          onWait: () => s2Source.noteWalkIdle(arxivHtml.slotWaitMs()),
+          mustWait: () => s2Source.breakerOpen,
+        })
+      : null;
+  const stopArxivBackground = (): void => {
+    if (arxivBackground === null) return;
+    arxivBackground.close();
+    arxivHtml?.abandon();
+  };
   const crossref =
     s2Source === null || deps.crossref == null
       ? null
@@ -765,6 +790,7 @@ async function buildThemeLineageLogged(
           contextProvider: contextProvider ?? provider,
           batchSize: contextBatchSize,
           arxivHtml,
+          arxivBackground,
         };
   // #570: read when the CLI writes the result, also after a failed build.
   if (s2Source !== null) {
@@ -778,6 +804,7 @@ async function buildThemeLineageLogged(
         s2_backoff_429_ms: s2Source.time.backoff429Ms,
         s2_backoff_other_ms: s2Source.time.backoffOtherMs,
         s2_http_ms: s2Source.time.httpMs,
+        s2_walk_ms: s2Source.walkMs,
         // #1037: hit / miss / unused of the read-ahead (only when it ran).
         ...(s2Source.readAheadActive
           ? {
@@ -801,7 +828,8 @@ async function buildThemeLineageLogged(
       return {
         arxiv_pages: arxivHtml.stats.fetches,
         arxiv_http_ms: arxivHtml.time.httpMs,
-        arxiv_blocked_ms: arxivHtml.time.demandBlockedMs,
+        // #1206: what the walk stood still for, in both orders.
+        arxiv_blocked_ms: arxivBackground?.blockedMs ?? arxivHtml.time.demandBlockedMs,
         arxiv_pacer_wait_ms: arxivHtml.time.demandPacerWaitMs,
         // #1037: when the last arXiv request was sent, ms since the first
         // build's start (the origin of `phases_ms`); read on this source's
@@ -1123,7 +1151,10 @@ async function buildThemeLineageLogged(
     // Later pages are requested on demand only; buffered answers stay.
     arxivHtml?.stopPrefetch();
     // #669: the read-ahead lives until the cross-node pass ends.
-    if (!bfsDone) s2Source?.closeReadAhead();
+    if (!bfsDone) {
+      s2Source?.closeReadAhead();
+      stopArxivBackground();
+    }
   }
   if (s2Expansion !== null) logger.info?.(s2Expansion.summary());
   if (abstractFallback !== null) {
@@ -1152,6 +1183,7 @@ async function buildThemeLineageLogged(
   const classicsOn = deps.influentialClassics === true && topicScope.options.gate;
   const outsideReferences: OutsideReferenceTally | null = classicsOn ? new Map() : null;
   const crossStats: CrossNodeStats | null = classicsOn ? emptyCrossNodeStats() : null;
+  let walkDone = false;
   try {
     const crossAdded = await addCrossNodeEdges(
       nodes,
@@ -1231,8 +1263,22 @@ async function buildThemeLineageLogged(
         phaseMark("influential-classics", nodes.size, edges.length);
       }
     }
+    walkDone = true;
   } finally {
     s2Source?.closeReadAhead();
+    if (!walkDone) stopArxivBackground();
+  }
+  if (arxivBackground !== null) {
+    // #1206: nothing above reads a relation; everything below may.
+    await arxivBackground.settle();
+    apiStats.apiCitations -= arxivBackground.provisional.apiCitationEdges;
+    apiStats.s2Unreachable -= arxivBackground.provisional.s2Unreachable;
+    phaseMark("arxiv-wait", nodes.size, edges.length);
+    const b = arxivBackground;
+    logger.info?.(
+      `arxiv html background: pairs=${b.stats.queued} waited=${b.stats.waited} ` +
+        `replaced=${b.stats.replaced} walk_blocked_s=${(b.blockedMs / 1000).toFixed(1)}`,
+    );
   }
   const readAheadLine = s2Source?.readAheadSummary() ?? null;
   if (readAheadLine !== null) logger.info?.(readAheadLine);

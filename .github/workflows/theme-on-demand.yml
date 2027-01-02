@@ -376,6 +376,8 @@ jobs:
           # D6 (#702): min(10, variable) for a genuinely new field, else the
           # repo variable (default 40) — resolved by the arxiv_budget step above.
           PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ steps.arxiv_budget.outputs.max }}
+          # #1206: repo variable `off` = the walk waits for each page (same lineage).
+          PAPERPILOT_ARXIV_BACKGROUND: ${{ vars.PAPERPILOT_ARXIV_BACKGROUND || 'on' }}
           PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
           PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
           # R2-35: ranked descendant search (one S2 bulk search per theme +
@@ -429,6 +431,8 @@ jobs:
           PAPERPILOT_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
           PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
           PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}
+          # #1206: repo variable `off` = the walk waits for each page (same lineage).
+          PAPERPILOT_ARXIV_BACKGROUND: ${{ vars.PAPERPILOT_ARXIV_BACKGROUND || 'on' }}
           PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
           PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
           PAPERPILOT_S2_DESCENDANT_SEARCH: ${{ vars.PAPERPILOT_S2_DESCENDANT_SEARCH || 'off' }}

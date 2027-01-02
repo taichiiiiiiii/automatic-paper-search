@@ -85,6 +85,7 @@ import {
 } from "../llm/contextPrompt.js";
 import { completeJsonAttributed } from "../llm/fallback.js";
 import { isSurveyLike } from "../shared/surveyLike.js";
+import type { ArxivBackground } from "./arxivBackground.js";
 import type { ArxivHtmlContextSource } from "./arxivHtmlSource.js";
 import { identifiersOf, type S2CitationSource } from "./s2Citations.js";
 
@@ -187,6 +188,9 @@ export interface S2RelationContext {
   /** R2-28: arXiv HTML citation contexts for pairs whose S2 contexts are
    * empty or missing (`null`/omitted = off, the default). */
   arxivHtml?: ArxivHtmlContextSource | null;
+  /** #1206: the theme builder's queue that reads {@link arxivHtml} beside the
+   * walk (no-LLM builds only). `null`/omitted = the walk waits for each page. */
+  arxivBackground?: ArxivBackground<DerivedEdge> | null;
 }
 
 function yearOf(paper: PaperLike): string {
@@ -567,6 +571,11 @@ export type S2LookupOutcome =
  * `onLlm(usable)` is told about every context-LLM call (for a deferred
  * pair: when it is resolved). `outcome.lookup` (R2-24) receives what the
  * S2 lookup found.
+ *
+ * #1206: with `background`, the arXiv page is not awaited: its read is handed
+ * over (resolving to the strong edge that replaces the returned one, or `null`)
+ * and the Semantic Scholar result is returned. Everything up to that read, the
+ * S2 request for the arXiv id included, still happens here, in order.
  */
 export async function deriveS2Relation(
   parent: PaperLike,
@@ -574,6 +583,7 @@ export async function deriveS2Relation(
   ctx: S2RelationContext,
   onLlm?: (usable: boolean) => void,
   outcome?: { lookup?: S2LookupOutcome },
+  background?: (read: () => Promise<DerivedEdge | null>) => void,
 ): Promise<DerivedEdge | null> {
   const seen: S2Seen = {};
   const edge = await deriveFromS2(parent, child, ctx, onLlm, seen);
@@ -597,7 +607,11 @@ export async function deriveS2Relation(
   if (seen.lookup === undefined) return signalled(edge);
   const s2 = seen.signals ?? null;
   if (s2 !== null && s2.found && s2.contexts.some(isUsableContext)) return signalled(edge);
-  return signalled((await arxivHtmlStrongEdge(parent, child, ctx, s2)) ?? edge);
+  const read = await arxivHtmlRead(parent, child, ctx, s2);
+  if (read === null) return signalled(edge);
+  if (background === undefined) return signalled((await read()) ?? edge);
+  background(async () => signalled(await read()));
+  return signalled(edge);
 }
 
 /** #444: the pair is `isInfluential` in S2 and one of its intents is
@@ -626,13 +640,15 @@ export function arxivHtmlSourceNote(arxiv: string, version: string | null): stri
  * R2-28: the rule edge from the citing paper's arXiv HTML contexts when
  * they back a STRONG claim (cue rule on a quotable sentence that names
  * the cited paper — the same D5 test as S2 contexts), else `null`.
+ * Returns the read of the page (#1206: it may run beside the walk), or `null`
+ * when the citing paper has no arXiv id; asking S2 for that id is done here.
  */
-async function arxivHtmlStrongEdge(
+async function arxivHtmlRead(
   parent: PaperLike,
   child: PaperLike,
   ctx: S2RelationContext,
   s2: PairSignals | null,
-): Promise<DerivedEdge | null> {
+): Promise<(() => Promise<DerivedEdge | null>) | null> {
   const html = ctx.arxivHtml;
   if (!html) return null;
   const source = ctx.source as Partial<Pick<S2CitationSource, "arxivIdOf">>;
@@ -641,6 +657,16 @@ async function arxivHtmlStrongEdge(
       ? await source.arxivIdOf(child)
       : identifiersOf(child).arxiv;
   if (!arxiv) return null;
+  return () => arxivHtmlStrongEdge(arxiv, html, parent, child, s2);
+}
+
+async function arxivHtmlStrongEdge(
+  arxiv: string,
+  html: ArxivHtmlContextSource,
+  parent: PaperLike,
+  child: PaperLike,
+  s2: PairSignals | null,
+): Promise<DerivedEdge | null> {
   const res = await html.contexts(arxiv, parent);
   if (res.kind !== "contexts") return null;
   const citingTitle = typeof child.title === "string" ? child.title : undefined;

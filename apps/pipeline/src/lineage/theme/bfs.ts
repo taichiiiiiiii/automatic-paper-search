@@ -22,6 +22,7 @@ import {
 import type { BuildCompletenessForExpansion } from "../shared/fetchRelated.js";
 import { type FetchRelatedDeps, fetchRelated, relationCacheHit } from "../shared/fetchRelated.js";
 import type { ThemeGraphNode } from "../shared/node.js";
+import type { ArxivBackground, BackgroundRead, ProvisionalCounts } from "./arxivBackground.js";
 import { type CrossrefReferenceSource, listsPaper } from "./crossrefReferences.js";
 import {
   findReprintFolds,
@@ -34,6 +35,7 @@ import {
 } from "./dedup.js";
 import {
   type CitationListSource,
+  citationDetailStats,
   demoteLowInformationEdge,
   isTrending,
   makeEdge,
@@ -327,16 +329,36 @@ async function classifyPair(
   }
   const outcome: { lookup?: S2LookupOutcome } = {};
   if (s2 !== null) {
+    // #1206: no-LLM only; the page is read beside the walk (arxivBackground.ts).
+    const queue = counter.apiCitations ? (s2.arxivBackground ?? null) : null;
+    const queued: { read?: BackgroundRead<DerivedEdge> } = {};
+    // As they are now: later steps may change a node record in place.
+    const [from, to] = queue === null ? [parent, child] : [{ ...parent }, { ...child }];
     const fromS2 = await deriveS2Relation(
-      parent,
-      child,
+      from,
+      to,
       s2,
       (usable) => {
         counter.calls += 1;
         if (!usable) counter.unusable += 1;
       },
       outcome,
+      queue === null
+        ? undefined
+        : (page) => {
+            queued.read = queue.add(page);
+          },
     );
+    if (queue !== null && queued.read !== undefined) {
+      return besideTheWalk(queue, queued.read, fromS2, {
+        intentRecord,
+        parent: from,
+        child: to,
+        counter,
+        outcome,
+        listSource,
+      });
+    }
     if (fromS2 !== null) return guardRelation(fromS2, parent, child);
   }
   if (counter.apiCitations) {
@@ -358,6 +380,84 @@ async function classifyPair(
   return cls === null
     ? null
     : guardRelation(demoteLowInformationEdge(cls, parent, child), parent, child);
+}
+
+/** #1206: classifications whose arXiv page is still being read, with where
+ * the page's relation goes ({@link pushEdge}). */
+const awaitingPage = new WeakMap<DerivedEdge, { place?: (strong: DerivedEdge) => void }>();
+
+/**
+ * #1206: {@link classifyPair} for a pair whose arXiv page is queued: what the
+ * pair is when the page says nothing, or the page's own relation when the walk
+ * has to wait for it (no edge otherwise, or the queue says so).
+ */
+async function besideTheWalk(
+  queue: ArxivBackground<DerivedEdge>,
+  read: BackgroundRead<DerivedEdge>,
+  fromS2: DerivedEdge | null,
+  pair: {
+    intentRecord: Record<string, unknown>;
+    parent: Record<string, unknown>;
+    child: Record<string, unknown>;
+    counter: LlmCounter;
+    outcome: { lookup?: S2LookupOutcome };
+    listSource?: CitationListSource;
+  },
+): Promise<DerivedEdge | null> {
+  const { parent, child, counter } = pair;
+  const counted: ProvisionalCounts = { apiCitationEdges: 0, s2Unreachable: 0 };
+  const plain =
+    fromS2 !== null
+      ? guardRelation(fromS2, parent, child)
+      : await classifyWithoutLlm(
+          pair.intentRecord,
+          parent,
+          child,
+          counted,
+          pair.outcome,
+          pair.listSource,
+        );
+  if (plain === null || queue.mustWait()) {
+    const strong = await queue.wait(read);
+    if (strong !== null) return guardRelation(strong, parent, child);
+  }
+  counter.apiCitationEdges += counted.apiCitationEdges;
+  counter.s2Unreachable += counted.s2Unreachable;
+  if (plain === null) return null;
+  // A copy: the key must belong to this pair alone.
+  const edge = { ...plain };
+  const late: { place?: (strong: DerivedEdge) => void } = {};
+  awaitingPage.set(edge, late);
+  queue.onStrong({
+    read,
+    apply: (strong) => {
+      queue.provisional.apiCitationEdges += counted.apiCitationEdges;
+      queue.provisional.s2Unreachable += counted.s2Unreachable;
+      late.place?.(guardRelation(strong, parent, child));
+    },
+  });
+  return edge;
+}
+
+/** {@link makeEdge} into `edges`. #1206: when the pair's arXiv page is still
+ * being read, its strong relation takes this edge's place once the walk is done
+ * (such a relation carries its own evidence: no field of `options`' records is
+ * read then). */
+function pushEdge(
+  edges: ThemeEdge[],
+  cls: DerivedEdge,
+  options: Parameters<typeof makeEdge>[1],
+): void {
+  const edge = makeEdge(cls, options);
+  edges.push(edge);
+  const late = awaitingPage.get(cls);
+  if (late === undefined) return;
+  late.place = (strong) => {
+    // Gone when a later record of one work was folded into the earlier one.
+    const at = edges.indexOf(edge);
+    if (edge.citation !== undefined) citationDetailStats.written -= 1;
+    if (at >= 0) edges[at] = makeEdge(strong, options);
+  };
 }
 
 /** The edges in `edges` that still carry `pair`'s deferred rule result. */
@@ -849,16 +949,14 @@ export async function runBfsAndDescendants(
       const cls = await classifyPair(parent, parent, current, counter, llmStrict, s2);
       if (cls !== null) {
         classifySucceeded += 1;
-        edges.push(
-          makeEdge(cls, {
-            srcId: pid,
-            dstId: current.paperId,
-            parent,
-            child: current,
-            intentRecord: parent,
-            provider,
-          }),
-        );
+        pushEdge(edges, cls, {
+          srcId: pid,
+          dstId: current.paperId,
+          parent,
+          child: current,
+          intentRecord: parent,
+          provider,
+        });
       }
       if (!visited.has(pid)) {
         visited.add(pid);
@@ -924,16 +1022,14 @@ export async function runBfsAndDescendants(
       const cls = await classifyPair(child, seed, child, counter, llmStrict, s2);
       if (cls === null) continue;
       if (edges.some((e) => e.src === sid && e.dst === cid)) continue;
-      edges.push(
-        makeEdge(cls, {
-          srcId: sid,
-          dstId: cid,
-          parent: seed,
-          child,
-          intentRecord: child,
-          provider,
-        }),
-      );
+      pushEdge(edges, cls, {
+        srcId: sid,
+        dstId: cid,
+        parent: seed,
+        child,
+        intentRecord: child,
+        provider,
+      });
       descAdded += 1;
     }
   }
@@ -980,16 +1076,14 @@ export async function runBfsAndDescendants(
         if (cls === null) continue;
         if (direction === "parent") classifySucceeded += 1;
         if (edges.some((e) => e.src === parent.paperId && e.dst === child.paperId)) continue;
-        edges.push(
-          makeEdge(cls, {
-            srcId: parent.paperId,
-            dstId: child.paperId,
-            parent,
-            child,
-            intentRecord: entry.paper,
-            provider,
-          }),
-        );
+        pushEdge(edges, cls, {
+          srcId: parent.paperId,
+          dstId: child.paperId,
+          parent,
+          child,
+          intentRecord: entry.paper,
+          provider,
+        });
       }
     }
     topicRejected += descendantsRejected;
@@ -1743,7 +1837,6 @@ export async function addInfluentialClassics(
   const counter = llmCounter(provider, options.apiCitations ?? false);
   const s2 = options.s2Relations ?? null;
   const html = s2?.arxivHtml ?? null;
-  const fetchesBefore = html?.stats.fetches ?? 0;
   // #689: the citing-node -> classic pairs read arXiv HTML only up to
   // `arxivMaxFetches` new pages (default none): run 47642802294 spent
   // ~5 min of its classics step behind the 15 s arXiv pacer for them.
@@ -1756,9 +1849,19 @@ export async function addInfluentialClassics(
         : cappedArxivHtml(html, cap, () => {
             result.arxivCapSkips += 1;
           });
+  // #1206: the pages counted here are this pass's own, so with any allowed the
+  // pages queued before are finished first and the pairs wait, as they did.
+  const ownPages = capped !== null && (s2?.arxivBackground ?? null) !== null;
   const pairS2: S2RelationContext | null =
-    s2 !== null && capped !== html ? { ...s2, arxivHtml: capped } : s2;
+    s2 !== null && (capped !== html || ownPages)
+      ? { ...s2, arxivHtml: capped, arxivBackground: null }
+      : s2;
+  let fetchesBefore = capped?.stats.fetches ?? 0;
   try {
+    if (ownPages) {
+      await s2?.arxivBackground?.drain();
+      fetchesBefore = capped?.stats.fetches ?? 0;
+    }
     const titles = new TitleIdentity();
     for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
     if (relevance !== null) await relevance.ensure(candidates.map((c) => c.paper));
@@ -1844,16 +1947,14 @@ export async function addInfluentialClassics(
           pairS2,
         );
         if (cls === null) continue;
-        edges.push(
-          makeEdge(cls, {
-            srcId: id,
-            dstId: citingId,
-            parent: paper,
-            child: citingNode as unknown as Record<string, unknown>,
-            intentRecord: paper,
-            provider,
-          }),
-        );
+        pushEdge(edges, cls, {
+          srcId: id,
+          dstId: citingId,
+          parent: paper,
+          child: citingNode as unknown as Record<string, unknown>,
+          intentRecord: paper,
+          provider,
+        });
         existing.add(edgeKey);
         edgesAdded += 1;
       }
@@ -1924,7 +2025,7 @@ export async function addInfluentialClassics(
       s2.pending ??= pairS2.pending;
     }
     result.edgesAdded = edgesAdded;
-    result.arxivFetches = (html?.stats.fetches ?? 0) - fetchesBefore;
+    result.arxivFetches = (capped?.stats.fetches ?? 0) - fetchesBefore;
     if (options.apiStats) {
       options.apiStats.apiCitations += counter.apiCitationEdges;
       options.apiStats.s2Unreachable += counter.s2Unreachable;
@@ -2064,16 +2165,14 @@ async function crossNodeWalk(
       options.s2Relations ?? null,
     );
     if (cls === null) return 0;
-    edges.push(
-      makeEdge(cls, {
-        srcId: ref.paperId,
-        dstId: citingId,
-        parent: ref,
-        child: citingNode as unknown as Record<string, unknown>,
-        intentRecord: ref,
-        provider,
-      }),
-    );
+    pushEdge(edges, cls, {
+      srcId: ref.paperId,
+      dstId: citingId,
+      parent: ref,
+      child: citingNode as unknown as Record<string, unknown>,
+      intentRecord: ref,
+      provider,
+    });
     existing.add(`${ref.paperId}\u0000${citingId}`);
     return 1;
   };
@@ -2233,16 +2332,14 @@ async function addS2ReferenceEdges(
     if (!lookup.signals.found) continue; // S2: citing does not cite ref
     const cls = await classifyPair(ref, ref, citing, ctx.counter, ctx.strictMode, ctx.s2);
     if (cls === null) continue;
-    ctx.edges.push(
-      makeEdge(cls, {
-        srcId: refId,
-        dstId: citingId,
-        parent: ref,
-        child: citing,
-        intentRecord: ref,
-        provider: ctx.provider,
-      }),
-    );
+    pushEdge(ctx.edges, cls, {
+      srcId: refId,
+      dstId: citingId,
+      parent: ref,
+      child: citing,
+      intentRecord: ref,
+      provider: ctx.provider,
+    });
     ctx.existing.add(edgeKey);
     added += 1;
   }
@@ -2309,16 +2406,14 @@ async function addCrossrefReferenceEdges(
       "crossref",
     );
     if (cls === null) continue;
-    ctx.edges.push(
-      makeEdge(cls, {
-        srcId: refId,
-        dstId: citingId,
-        parent: ref,
-        child: citing,
-        intentRecord: ref,
-        provider: ctx.provider,
-      }),
-    );
+    pushEdge(ctx.edges, cls, {
+      srcId: refId,
+      dstId: citingId,
+      parent: ref,
+      child: citing,
+      intentRecord: ref,
+      provider: ctx.provider,
+    });
     ctx.existing.add(edgeKey);
     ctx.crossref.stats.pairsAdded += 1;
     added += 1;
