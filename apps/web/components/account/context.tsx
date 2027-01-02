@@ -81,6 +81,29 @@ export function useLoad<T>(load: () => Promise<T>, key: unknown) {
   return { state, settled, refresh, retry };
 }
 
+/** Reads again `ms` after the last read ended. Nothing is timed while the tab
+ * is hidden; it reads at once when the tab is shown again. */
+export function usePoll(active: boolean, settled: number, refresh: () => void, ms: number) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settled restarts the timer.
+  useEffect(() => {
+    if (!active) return;
+    let timer: number | undefined;
+    const wait = () => {
+      if (!document.hidden) timer = window.setTimeout(refresh, ms);
+    };
+    const onVisibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) refresh();
+    };
+    wait();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [active, settled, refresh, ms]);
+}
+
 const CHANNEL = "pp-account";
 
 function Provided({

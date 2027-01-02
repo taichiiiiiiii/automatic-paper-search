@@ -1,7 +1,13 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { rejectionText, resetJa, THEME_RE } from "../../lib/account/text";
+import {
+  limitAnswerText,
+  limitOpenText,
+  rejectionText,
+  resetJa,
+  THEME_RE,
+} from "../../lib/account/text";
 import type { Account, AccountError, Quota, RequestResult } from "../../lib/account/types";
 import styles from "./account.module.css";
 import { errorKind, saveDraft, takeDraft, useAccount } from "./context";
@@ -27,6 +33,8 @@ export function RequestForm({
   const [theme, setTheme] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The server's last answer was the per-person limit. */
+  const [limitHit, setLimitHit] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const draft = takeDraft(account.accountNumber);
@@ -38,15 +46,18 @@ export function RequestForm({
   useEffect(() => {
     if (expired && theme) saveDraft(theme, account.accountNumber);
   }, [expired, theme, account.accountNumber]);
+  // The per-person limit never closes the form: a public, owned or reused
+  // theme still opens, and the server decides.
   const usedUp = quota.remaining === 0;
-  const closed = usedUp || quota.held >= quota.holdLimit;
-  const limitAnswered = answer?.kind === "rejected" && answer.reason === "user_limit";
+  const closed = quota.held >= quota.holdLimit;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (closed || busy) return;
     const value = theme.trim();
     if (!THEME_RE.test(value)) {
+      // Not a server answer: at the limit the line above comes back.
+      if (usedUp) setLimitHit(false);
       setAnswer({ kind: "rejected", reason: "invalid_theme" });
       input.current?.focus();
       return;
@@ -55,6 +66,7 @@ export function RequestForm({
     setAnswer(null);
     try {
       const result = await client.requestLineage(value);
+      setLimitHit(result.kind === "rejected" && result.reason === "user_limit");
       if (result.kind === "created") {
         navigate(`/my/lineage/?id=${encodeURIComponent(result.id)}`);
         return;
@@ -78,15 +90,13 @@ export function RequestForm({
       <h2 id="request-title" className={styles.subTitle}>
         新しく作る
       </h2>
-      {!usedUp ? (
+      {limitHit ? null : usedUp ? (
+        <p className={styles.warn}>{limitOpenText(quota.resetsAt, quota.limit)}</p>
+      ) : (
         <p data-quota>
           今月はあと {quota.remaining} 件作れます（1 人 {quota.limit} 件まで）。次に増えるのは{" "}
           {resetJa(quota.resetsAt)}です。
         </p>
-      ) : (
-        !limitAnswered && (
-          <p className={styles.warn}>{rejectionText("user_limit", quota.resetsAt, quota.limit)}</p>
-        )
       )}
       <form onSubmit={submit} noValidate>
         <div className={styles.field}>
@@ -120,13 +130,13 @@ export function RequestForm({
         </div>
       </form>
       <div role="status" data-answer={answer?.kind ?? ""}>
-        {answer && <AnswerBody answer={answer} limit={quota.limit} />}
+        {answer && <AnswerBody answer={answer} quota={quota} />}
       </div>
     </section>
   );
 }
 
-function AnswerBody({ answer, limit }: { answer: Answer; limit: number }) {
+function AnswerBody({ answer, quota }: { answer: Answer; quota: Quota }) {
   const samples = (
     <a className={styles.secondary} href={href("/themes/")}>
       見本を見る
@@ -169,7 +179,11 @@ function AnswerBody({ answer, limit }: { answer: Answer; limit: number }) {
     case "rejected":
       return (
         <>
-          <p className={styles.error}>{rejectionText(answer.reason, answer.resetsAt, limit)}</p>
+          <p className={styles.error}>
+            {answer.reason === "user_limit"
+              ? limitAnswerText(answer.resetsAt ?? quota.resetsAt, quota.limit)
+              : rejectionText(answer.reason, answer.resetsAt, quota.limit)}
+          </p>
           {answer.reason !== "invalid_theme" && (
             <div className={styles.actions}>
               {samples}

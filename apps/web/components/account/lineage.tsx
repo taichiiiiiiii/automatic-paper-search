@@ -19,7 +19,7 @@ import type { Account, LineageDetail, LineageSummary } from "../../lib/account/t
 import { PRIVATE_REPORT_URL } from "../../lib/site-links";
 import styles from "./account.module.css";
 import { ConfirmRemoval, type Removal } from "./confirm";
-import { flash, saveDraft, useAccount, useLoad } from "./context";
+import { flash, saveDraft, useAccount, useLoad, usePoll } from "./context";
 import { href, LoadError, Loading, SignedIn, SignInNeeded, StaleLine } from "./ui";
 import { PrivateViewer } from "./viewer";
 
@@ -38,12 +38,7 @@ function Lineage({ account }: { account: Account }) {
   const watched = useRef(false);
   if (building) watched.current = true;
   const ended = state.phase === "ready" && state.stale === "session_expired";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: settled restarts the timer.
-  useEffect(() => {
-    if (!building || ended) return;
-    const timer = window.setTimeout(refresh, WAIT_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [building, ended, settled, refresh]);
+  usePoll(building && !ended, settled, refresh, WAIT_POLL_MS);
 
   if (state.phase === "loading") return <Loading />;
   if (state.phase === "error") {
@@ -64,7 +59,7 @@ function Lineage({ account }: { account: Account }) {
   }
   return (
     <>
-      <StaleLine kind={state.stale} />
+      <StaleLine kind={state.stale} polling={building && !ended} onRetry={refresh} />
       <Detail account={account} data={data} finished={watched.current} refresh={refresh} />
     </>
   );
@@ -134,8 +129,8 @@ function Detail({
           <p role="status">
             {status.stage === "queued" ? QUEUE_TEXT : `現在の工程: ${STAGE_LABEL[status.stage]}`}
           </p>
-          {status.stage !== "queued" && (
-            <p data-estimate>{estimateText(status.startedAt ?? data.createdAt)}</p>
+          {status.stage !== "queued" && status.startedAt && (
+            <p data-estimate>{estimateText(status.startedAt)}</p>
           )}
           <p>{USUAL_TIME_TEXT}</p>
           <p>{KEEPS_GOING_TEXT}</p>

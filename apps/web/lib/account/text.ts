@@ -106,6 +106,14 @@ export const ACTION_TEXT =
 export const LOGIN_NETWORK_TEXT =
   "通信できませんでした。電波の状態を確かめて、もう一度お試しください。";
 export const CONTACT_LABEL = "問い合わせ（GitHub のアカウントが必要です）";
+/** The per-person limit, above the open form: 作る stays usable (§7.2). */
+export const limitOpenText = (resetsAt: string, limit: number) =>
+  `今月の ${limit} 件を使い切りました。新しく作れるのは ${resetJa(resetsAt)}（日本時間）からです。公開中のテーマや、すぐに見られる結果があるテーマは、今も［作る］から開けます。件数は減りません。`;
+/** The answer when the theme would need a new build. */
+export const limitAnswerText = (resetsAt: string, limit: number) =>
+  `このテーマは、今は作れません。今月の ${limit} 件を使い切っています。${resetJa(resetsAt)}（日本時間）からまた作れます。作った家系図は、これまでどおり見られます。`;
+/** A failed read while the page retries by itself. */
+export const POLL_NETWORK_TEXT = "最新の状態を読み込めませんでした。自動でもう一度試します。";
 export const USUAL_TIME_TEXT = "ふつうは 4〜6 分ほどでできあがります。";
 export const EXPIRED_TEXT = "ログインの期限が切れました。もう一度ログインしてください。";
 export const NOT_FOUND_TEXT =

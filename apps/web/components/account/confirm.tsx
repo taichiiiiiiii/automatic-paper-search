@@ -1,7 +1,7 @@
 "use client";
 
 /** 「消す」 and 「取り消す」 of one lineage, asked first. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AccountError, LineageSummary } from "../../lib/account/types";
 import styles from "./account.module.css";
 import { errorKind, useAccount } from "./context";
@@ -25,6 +25,12 @@ export function ConfirmRemoval({
   const [failed, setFailed] = useState<AccountError["kind"] | null>(null);
   const [busy, setBusy] = useState(false);
   const { kind, lineage } = removal;
+  // An ended session cannot remove anything: only ログイン and やめる are left.
+  const expired = failed === "session_expired";
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (expired) back.current?.focus();
+  }, [expired]);
   const started =
     lineage.status.kind === "building" &&
     lineage.status.stage !== "accepted" &&
@@ -62,12 +68,20 @@ export function ConfirmRemoval({
       </p>
       {failed && <ActionError kind={failed} />}
       <div className={styles.dialogActions}>
-        <button type="button" className={styles.secondary} onClick={onClose} data-initial>
+        <button
+          ref={back}
+          type="button"
+          className={styles.secondary}
+          onClick={onClose}
+          data-initial
+        >
           やめる
         </button>
-        <button type="button" className={styles.primary} onClick={run} disabled={busy}>
-          {kind === "delete" ? "消す" : "取り消す"}
-        </button>
+        {!expired && (
+          <button type="button" className={styles.primary} onClick={run} disabled={busy}>
+            {kind === "delete" ? "消す" : "取り消す"}
+          </button>
+        )}
       </div>
     </Dialog>
   );

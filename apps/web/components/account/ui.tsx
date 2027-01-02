@@ -1,8 +1,14 @@
 "use client";
 
 /** Small parts shared by the account screens. */
-import { type ReactNode, useEffect, useRef } from "react";
-import { ACTION_TEXT, EXPIRED_TEXT, LOADING_TEXT, NETWORK_TEXT } from "../../lib/account/text";
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  ACTION_TEXT,
+  EXPIRED_TEXT,
+  LOADING_TEXT,
+  NETWORK_TEXT,
+  POLL_NETWORK_TEXT,
+} from "../../lib/account/text";
 import type { Account, AccountError } from "../../lib/account/types";
 import { BASE_PATH } from "../../lib/config";
 import styles from "./account.module.css";
@@ -47,14 +53,57 @@ function Failure({ kind, text }: { kind: AccountError["kind"]; text: string }) {
   );
 }
 
-/** A failed action (delete, cancel, rename, export, request …). */
-export const ActionError = ({ kind }: { kind: AccountError["kind"] }) => (
-  <Failure kind={kind} text={ACTION_TEXT} />
-);
+/** How many action errors are on screen: the failed-read line steps back. */
+let actionErrors = 0;
+const watchers = new Set<() => void>();
+const countActionError = (by: number) => {
+  actionErrors += by;
+  for (const watcher of watchers) watcher();
+};
+const watchActionErrors = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => {
+    watchers.delete(watcher);
+  };
+};
 
-/** A later read failed: the line above what is still on screen. */
-export const StaleLine = ({ kind }: { kind?: AccountError["kind"] }) =>
-  kind ? <Failure kind={kind} text={NETWORK_TEXT} /> : null;
+/** A failed action (delete, cancel, rename, export, request …). */
+export function ActionError({ kind }: { kind: AccountError["kind"] }) {
+  useEffect(() => {
+    countActionError(1);
+    return () => countActionError(-1);
+  }, []);
+  return <Failure kind={kind} text={ACTION_TEXT} />;
+}
+
+/** A later read failed: the line above what is still on screen. While the page
+ * retries by itself it says so; otherwise it offers to try again. */
+export function StaleLine({
+  kind,
+  polling,
+  onRetry,
+}: {
+  kind?: AccountError["kind"];
+  polling: boolean;
+  onRetry: () => void;
+}) {
+  const hidden = useSyncExternalStore(
+    watchActionErrors,
+    () => actionErrors > 0,
+    () => false,
+  );
+  if (!kind || hidden) return null;
+  return (
+    <>
+      <Failure kind={kind} text={polling ? POLL_NETWORK_TEXT : NETWORK_TEXT} />
+      {kind === "network" && !polling && (
+        <button type="button" className={styles.secondary} onClick={onRetry}>
+          もう一度
+        </button>
+      )}
+    </>
+  );
+}
 
 export function SignInNeeded({ expired }: { expired: boolean }) {
   return (

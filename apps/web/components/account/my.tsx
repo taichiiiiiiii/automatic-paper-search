@@ -14,7 +14,7 @@ import type { Account, LineageSummary, Overview } from "../../lib/account/types"
 import { PRIVATE_REPORT_URL } from "../../lib/site-links";
 import styles from "./account.module.css";
 import { ConfirmRemoval, type Removal } from "./confirm";
-import { NOTICE_TEXT, saveDraft, takeDraft, useAccount, useLoad } from "./context";
+import { NOTICE_TEXT, saveDraft, takeDraft, useAccount, useLoad, usePoll } from "./context";
 import { RequestForm } from "./request-form";
 import { href, LoadError, Loading, SignedIn, SignInNeeded, StaleLine } from "./ui";
 
@@ -30,14 +30,7 @@ function MyList({ account }: { account: Account }) {
   const building =
     state.phase === "ready" && state.data.lineages.some((l) => l.status.kind === "building");
   const ended = state.phase === "ready" && state.stale === "session_expired";
-  // The next read is timed from the end of the last one, so a slow answer is
-  // never thrown away by the following poll.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: settled restarts the timer.
-  useEffect(() => {
-    if (!building || ended) return;
-    const timer = window.setTimeout(refresh, MY_POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [building, ended, settled, refresh]);
+  usePoll(building && !ended, settled, refresh, MY_POLL_MS);
 
   if (state.phase === "loading") return <Loading />;
   if (state.phase === "error") {
@@ -49,7 +42,7 @@ function MyList({ account }: { account: Account }) {
   }
   return (
     <>
-      <StaleLine kind={state.stale} />
+      <StaleLine kind={state.stale} polling={building && !ended} onRetry={refresh} />
       <Loaded account={account} data={state.data} refresh={refresh} expired={ended} />
     </>
   );

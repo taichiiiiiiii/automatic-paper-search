@@ -389,26 +389,107 @@ describe("per-person limit", () => {
   const LIMIT = "今月の 3 件を使い切りました。";
   const count = () => text().split(LIMIT).length - 1;
 
-  it("says it once and disables 作る", async () => {
-    show(<MyScreen />, "user-limit");
+  const uses = () => text().split("使い切").length - 1;
+  const create = () => button("作る") as HTMLButtonElement;
+  const type = (theme: string) => {
+    fireEvent.change(screen.getByLabelText("テーマ名"), { target: { value: theme } });
+    fireEvent.click(create());
+  };
+  const open = async (client: AccountClient) => {
+    show(<MyScreen />, client);
+    await says("使い切");
+    fireEvent.click(button("新しく作る"));
+  };
+  const C =
+    "このテーマは、今は作れません。今月の 3 件を使い切っています。3月1日 午前9時（日本時間）からまた作れます。作った家系図は、これまでどおり見られます。";
+
+  it("keeps 作る usable and says it once: closed, open, sending and answered", async () => {
+    const client = createFakeClient({ scenario: "user-limit" });
+    const answer = await client.requestLineage("Graph Rewiring");
+    let send: () => void = () => {};
+    vi.spyOn(client, "requestLineage").mockImplementation(
+      () => new Promise((resolve) => (send = () => resolve(answer))),
+    );
+    show(<MyScreen />, client);
     await says(LIMIT);
-    expect(count()).toBe(1);
+    expect(uses()).toBe(1);
+    expect(text()).toContain("作った家系図は、これまでどおり見られます。");
     expect(text()).not.toContain("今月はあと");
     fireEvent.click(button("新しく作る"));
-    expect(count()).toBe(1);
-    expect((button("作る") as HTMLButtonElement).disabled).toBe(true);
+    expect(uses()).toBe(1);
+    expect(text()).toContain(
+      "今月の 3 件を使い切りました。新しく作れるのは 3月1日 午前9時（日本時間）からです。公開中のテーマや、すぐに見られる結果があるテーマは、今も［作る］から開けます。件数は減りません。",
+    );
+    expect(create().disabled).toBe(false);
+    type("Graph Rewiring");
+    expect(create().disabled).toBe(true); // busy
+    expect(uses()).toBe(1);
+    await act(async () => send());
+    await says(C);
+    expect(uses()).toBe(1);
+    expect(create().disabled).toBe(false);
+    type("C++");
+    expect(text()).toContain("テーマ名は、英字・数字・空白");
+    expect(text()).toContain("今も［作る］から開けます。");
+    expect(uses()).toBe(1);
   });
 
-  it("says it once when the server is the first to know", async () => {
+  it.each([
+    ["Knowledge Distillation", "このテーマは公開中です。", "見本を見る"],
+    ["Neural Architecture Search", "すでに作っています。", "見る"],
+    ["Graph Transformers", "すぐに見られる結果がありました。今月の件数は減っていません。", "見る"],
+  ])("opens %s at the limit without counting", async (theme, message, link) => {
+    const client = createFakeClient({ scenario: "user-limit" });
+    await open(client);
+    type(theme);
+    await says(message);
+    const answer = document.querySelector<HTMLElement>("[data-answer]");
+    expect(answer?.querySelector("a")?.textContent).toBe(link);
+    expect((await client.overview()).quota.used).toBe(3);
+  });
+
+  it("answers a new theme once, keeps the text and creates nothing", async () => {
+    const client = createFakeClient({ scenario: "user-limit" });
+    const before = (await client.overview()).lineages.length;
+    await open(client);
+    type("Graph Rewiring");
+    await says(C);
+    expect(uses()).toBe(1);
+    expect((screen.getByLabelText("テーマ名") as HTMLInputElement).value).toBe("Graph Rewiring");
+    expect((await client.overview()).lineages).toHaveLength(before);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("says it once when the server knows first and the re-read fails", async () => {
     const client = createFakeClient();
     vi.spyOn(client, "requestLineage").mockImplementation(async () => {
-      const used = await createFakeClient({ scenario: "user-limit" }).overview();
-      vi.spyOn(client, "overview").mockResolvedValue(used);
-      return { kind: "rejected", reason: "user_limit", resetsAt: used.quota.resetsAt };
+      vi.spyOn(client, "overview").mockRejectedValue(new AccountError("network"));
+      return { kind: "rejected", reason: "user_limit", resetsAt: "2027-03-01T00:00:00Z" };
     });
     await ask("default", "Graph Rewiring", client);
-    await waitFor(() => expect((button("作る") as HTMLButtonElement).disabled).toBe(true));
-    expect(count()).toBe(1);
+    await says(C);
+    await says("読み込めませんでした。");
+    expect(uses()).toBe(1);
+    expect(text()).not.toContain("今月はあと");
+  });
+
+  it("keeps 作る disabled at 50 held", async () => {
+    const client = createFakeClient();
+    const data = await client.overview();
+    const read = vi.spyOn(client, "overview").mockResolvedValue(data);
+    show(<MyScreen />, client);
+    await says("Speech Enhancement");
+    read.mockResolvedValue({ ...data, quota: { ...data.quota, held: 50 } });
+    fireEvent.click(button("新しく作る"));
+    type("Knowledge Distillation");
+    await says("このテーマは公開中です。");
+    vi.spyOn(client, "requestLineage").mockResolvedValue({
+      kind: "rejected",
+      reason: "open_request",
+    });
+    type("Graph Rewiring");
+    await says("持てる家系図は 50 件までです。");
+    expect(create().disabled).toBe(true);
   });
 
   it("refuses a second build while one runs", async () => {
@@ -460,6 +541,11 @@ describe.each(["network", "session_expired"] as const)("an action failing with %
     const before = read.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "消す" }));
     await check();
+    expect(screen.queryByRole("button", { name: "消す" }) === null).toBe(
+      kind === "session_expired",
+    );
+    expect(button("やめる")).toBeTruthy();
+    if (kind === "session_expired") expect(document.activeElement).toBe(button("やめる"));
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(before));
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
@@ -542,7 +628,7 @@ describe.each(["network", "session_expired"] as const)("an action failing with %
 });
 
 describe("a failed poll", () => {
-  const READ = "読み込めませんでした。時間をおいてお試しください。家系図は消えていません。";
+  const READ = "最新の状態を読み込めませんでした。自動でもう一度試します。";
   const tick = () => act(() => vi.advanceTimersByTimeAsync(5_000));
 
   it("keeps the list and the typed theme, and recovers", async () => {
@@ -585,6 +671,69 @@ describe("a failed poll", () => {
     expect(screen.getByRole("link", { name: "ログイン" })).toBeTruthy();
   });
 
+  it("offers もう一度 when nothing is being built, and hides behind an action error", async () => {
+    const STILL = "読み込めませんでした。時間をおいてお試しください。家系図は消えていません。";
+    const client = createFakeClient();
+    const good = await client.overview();
+    const read = vi.spyOn(client, "overview").mockResolvedValue(good);
+    show(<MyScreen />, client);
+    await says("Speech Enhancement");
+    read.mockRejectedValueOnce(new AccountError("network"));
+    const remove = async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /Speech Enhancement」を消す/ })[0] as HTMLElement,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "消す" }));
+    };
+    await remove();
+    await says(STILL);
+    expect(text()).not.toContain("自動でもう一度試します。");
+    fireEvent.click(button("もう一度"));
+    await waitFor(() => expect(text()).not.toContain(STILL));
+
+    vi.spyOn(client, "deleteLineage").mockRejectedValue(new AccountError("network"));
+    read.mockRejectedValue(new AccountError("network"));
+    const calls = read.mock.calls.length;
+    await remove();
+    await says("完了したか確かめられませんでした。");
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(text()).not.toContain(STILL);
+    fireEvent.click(button("やめる"));
+    await says(STILL);
+  });
+
+  it.each([
+    ["/my/", "overview", <MyScreen key="my" />],
+    ["/my/lineage/?id=s-speech", "lineage", <LineageScreen key="lineage" />],
+  ] as const)("does not poll %s while hidden", async (path, method, node) => {
+    window.history.replaceState(null, "", path);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = createFakeClient({ scenario: "building" });
+    const read = vi.spyOn(client, method);
+    const removed = vi.spyOn(document, "removeEventListener");
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const turn = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    show(node, client);
+    await says("Speech Enhancement");
+    turn(true);
+    const calls = read.mock.calls.length;
+    await tick();
+    await tick();
+    expect(read.mock.calls.length).toBe(calls);
+    turn(false);
+    await waitFor(() => expect(read.mock.calls.length).toBe(calls + 1));
+    cleanup();
+    expect(removed.mock.calls.some(([type]) => type === "visibilitychange")).toBe(true);
+    turn(false);
+    expect(read.mock.calls.length).toBe(calls + 1);
+  });
+
   it("does not start a poll before the last one answered", async () => {
     window.history.replaceState(null, "", "/my/lineage/?id=s-speech");
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -619,8 +768,19 @@ describe("the estimate while waiting", () => {
     expect(estimateText(ago(minutes), now)).toBe(expected);
   });
 
-  it("says nothing without a start time", () => {
+  it("says nothing without a start time", async () => {
     expect(estimateText("", now)).toBeNull();
+    window.history.replaceState(null, "", "/my/lineage/?id=s-speech");
+    const client = createFakeClient({ scenario: "building" });
+    const found = await client.lineage("s-speech");
+    if (!("id" in found) || found.status.kind !== "building") throw new Error("not building");
+    vi.spyOn(client, "lineage").mockResolvedValue({
+      ...found,
+      status: { kind: "building", stage: "check" },
+    });
+    show(<LineageScreen />, client);
+    await says("ふつうは 4〜6 分ほどでできあがります。");
+    expect(document.querySelector("[data-estimate]")).toBeNull();
   });
 
   it.each<[Scenario, boolean]>([
