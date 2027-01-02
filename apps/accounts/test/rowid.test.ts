@@ -1,45 +1,290 @@
 import { describe, expect, it } from "vitest";
-import { dump, sql, useDatabases } from "./support/db.js";
-import { asked, built, join, joinAdmin, newWorld } from "./support/world.js";
+import type { Db } from "../src/index.js";
+import { dump, freshDb, sql, tablesOf, useDatabases } from "./support/db.js";
 
 useDatabases();
 
 /**
- * A table with a hidden row number lets `INSERT OR REPLACE` name somebody
- * else's row by it: the keys differ, so no trigger on the keys sees it, and
- * DELETE triggers stay silent (`recursive_triggers` is off). These tables have
- * no row number, because one lost row there is another person's lineage or
- * request, a suspension, or the last administrator.
+ * REPLACE removes every other row that has one of the new row's keys, and
+ * says nothing: DELETE triggers stay silent while `recursive_triggers` is off.
+ * So each key of each table is tried here, the hidden row number included:
+ * person 2 writes a row that carries a key of person 1's row. The keys are
+ * read from the database, so a new table or index has to be closed or listed.
  */
-describe("a row number cannot name somebody else's row", () => {
-  it.each(["lineages", "requests", "blocks", "users"])("%s", async (table) => {
-    const world = await newWorld();
-    const { db } = world;
-    const a = await joinAdmin(world, "sub-a");
-    const b = await join(world, "sub-b");
-    await built(db, a.id, "graph-nets", "res-1");
-    await built(db, b.id, "speech", "res-2");
-    await asked(db, a.id, "one-more");
-    await sql(db, "INSERT INTO blocks VALUES ('google', 'suspended-hash', 1, 5, NULL, 1)");
-    const row: Record<string, string> = {
-      lineages: `(rowid, id, user_id, result_id, title, created_at)
-        VALUES (1, 'new', '${b.id}', 'res-1', 'T', 1)`,
-      requests: `(rowid, id, lineage_id, user_id, theme_key, title, state, created_at, updated_at)
-        VALUES (1, 'private-new', 'l-new', '${b.id}', 't', 't', 'waiting', 1, 1)`,
-      blocks: `(rowid, provider, subject_hash, key_version, updated_at)
-        VALUES (1, 'google', 'new', 1, 1)`,
-      users: `(rowid, id, account_no, notice_version, created_at, last_login_month)
-        VALUES (1, 'new', 'NEW', 1, 1, '2027-01')`,
-    };
-    const before = await dump(db);
-    let refusal = "accepted";
-    try {
-      await sql(db, `INSERT OR REPLACE INTO ${table} ${row[table]}`);
-    } catch (error) {
-      refusal = (error as Error).message;
+type Cells = Record<string, string | number | null>;
+
+/** Row 1 is the victim's, row 2 the attacker's, row 3 a new one of theirs. */
+const ROWS: Record<string, (n: number) => Cells> = {
+  hash_keys: (n) => ({ key_version: n, check_value: `c${n}`, created_at: 1 }),
+  users: (n) => ({
+    id: `u${n}`,
+    account_no: `N${n}`,
+    notice_version: 1,
+    created_at: 1,
+    last_login_month: "2027-01",
+  }),
+  identities: (n) => ({
+    provider: "google",
+    subject_hash: `h${n}`,
+    key_version: 1,
+    user_id: person(n),
+    created_at: 1,
+  }),
+  sessions: (n) => ({
+    token_hash: `s${n}`,
+    user_id: person(n),
+    created_at: 1,
+    last_seen_day: "2027-01-01",
+    expires_at: 9,
+  }),
+  auth_flows: (n) => ({ flow_hash: `f${n}`, purpose: "login", expires_at: 9 }),
+  // 1 to 3 have no owner: an owned result is also kept by its foreign key.
+  results: (n) => ({
+    id: `r${n}`,
+    theme_key: `t${n}`,
+    theme: "T",
+    stage: "quick",
+    rules_version: "r1",
+    manifest_key: `m${n}`,
+    manifest_sha: "s",
+    papers: 1,
+    state: "stopped",
+    built_at: 1,
+    blocks_seen: 0,
+  }),
+  result_items: (n) => ({ result_id: `r${n}`, item_key: `paper:${n}` }),
+  item_blocks: (n) => ({
+    seq: n,
+    item_key: `paper:${n}`,
+    scope: "all",
+    ref: `ref-${n}`,
+    created_at: 1,
+  }),
+  lineages: (n) => ({
+    id: `l${n}`,
+    user_id: person(n),
+    result_id: `r${n + 10}`,
+    title: "T",
+    created_at: 1,
+  }),
+  requests: (n) => ({
+    id: `private-${n}`,
+    lineage_id: `w${n}`,
+    user_id: person(n),
+    theme_key: `asked-${n}`,
+    title: "T",
+    state: n === 3 ? "failed" : "waiting",
+    created_at: 1,
+    updated_at: 1,
+  }),
+  charges: (n) => ({
+    id: `private-${n}`,
+    provider: "google",
+    subject_hash: `h${n}`,
+    key_version: 1,
+    month: "2027-01",
+    kind: "build",
+    state: "held",
+    created_at: 1,
+    updated_at: 1,
+  }),
+  blocks: (n) => ({
+    provider: "google",
+    subject_hash: `h${n}`,
+    key_version: 1,
+    suspended_at: n === 1 ? 5 : null,
+    updated_at: 1,
+  }),
+  settings: () => ({ only_row: 1 }),
+  deletions: (n) => ({ seq: n + 100, kind: "user", target_id: `gone-${n}`, at: 1 }),
+  admin_passkeys: (n) => ({
+    credential_id: `p${n}`,
+    user_id: person(n),
+    public_key: "k",
+    created_at: 1,
+  }),
+  admin_enroll_codes: (n) => ({ code_hash: `e${n}`, user_id: person(n), expires_at: 9 }),
+  admin_sessions: (n) => ({
+    token_hash: `as${n}`,
+    session_hash: `s${Math.min(n, 2)}`,
+    user_id: person(n),
+    last_used_at: 1,
+    expires_at: 9,
+  }),
+  reports: (n) => ({ id: `rep${n}`, lineage_id: `l${Math.min(n, 2)}`, created_at: 1 }),
+  admin_views: (n) => ({
+    id: `v${n}`,
+    admin_id: person(n),
+    result_id: "r11",
+    reason: "takedown",
+    ref: "x",
+    opened_at: 1,
+    expires_at: 2,
+  }),
+  admin_audit: (n) => ({ seq: n, at: 4_000_000_000, actor: "a", action: "b", result: "ok" }),
+};
+const person = (n: number) => `u${Math.min(n, 2)}`;
+
+/** Still possible, each for the reason the README gives. */
+const OPEN = [
+  "INSERT blocks (provider, subject_hash)",
+  "INSERT hash_keys (key_version)",
+  "INSERT requests (user_id)",
+  "INSERT result_items (result_id, item_key)",
+  "INSERT settings (only_row)",
+  "UPDATE hash_keys (key_version)",
+];
+
+const literal = (v: string | number | null) => (typeof v === "string" ? `'${v}'` : String(v));
+const insert = (table: string, cells: Cells, verb = "INSERT") =>
+  `${verb} INTO ${table} (${Object.keys(cells)}) VALUES (${Object.values(cells).map(literal)})`;
+
+async function seeded(last?: string): Promise<Db> {
+  const db = await freshDb(last);
+  const there = await tablesOf(db);
+  await sql(db, "DELETE FROM settings");
+  const results = ROWS.results as (n: number) => Cells;
+  const all = [11, 12, 13].map((n) => insert("results", results(n)));
+  for (const [table, row] of Object.entries(ROWS)) {
+    if (!there.includes(table)) continue;
+    for (const n of table === "settings" ? [1] : [1, 2]) all.push(insert(table, row(n)));
+  }
+  await db.batch(all.map((s) => db.prepare(s)));
+  return db;
+}
+
+interface Key {
+  table: string;
+  columns: string[];
+  /** A partial index covers open requests only. */
+  partial: boolean;
+}
+
+async function keysOf(db: Db): Promise<Key[]> {
+  const keys: Key[] = [];
+  for (const table of await tablesOf(db)) {
+    const found = await sql<{ name: string; partial: number }>(
+      db,
+      `SELECT name, partial FROM pragma_index_list('${table}') WHERE "unique" = 1`,
+    );
+    for (const { name, partial } of found) {
+      const columns = await sql<{ name: string }>(
+        db,
+        `SELECT name FROM pragma_index_info('${name}') ORDER BY seqno`,
+      );
+      keys.push({ table, columns: columns.map((c) => c.name), partial: partial === 1 });
     }
-    // The rows first: this is what an accepted statement would have destroyed.
+    const [made] = await sql<{ sql: string }>(
+      db,
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+      table,
+    );
+    if (/WITHOUT ROWID/.test(String(made?.sql))) continue;
+    const number = /(\w+)\s+INTEGER PRIMARY KEY/.exec(String(made?.sql))?.[1];
+    keys.push({ table, columns: [number ?? "rowid"], partial: false });
+  }
+  return keys;
+}
+
+/** The statements that take row 1's key, by name. */
+function attacks({ table, columns, partial }: Key): Array<[string, string]> {
+  const row = ROWS[table] as (n: number) => Cells;
+  const taken = { rowid: 1, ...row(1) } as Cells;
+  const theirs = Object.fromEntries(columns.map((c) => [c, taken[c] as string | number]));
+  const name = `${table} (${columns.join(", ")})`;
+  const fresh = { ...row(3), ...(partial ? { state: "waiting" } : {}), ...theirs };
+  const own = Object.entries(row(2))[0] as [string, string | number];
+  const key = table === "blocks" || table === "identities" ? "subject_hash = 'h2'" : null;
+  const sets = Object.entries(theirs).map(([c, v]) => `${c} = ${literal(v)}`);
+  return [
+    [`INSERT ${name}`, insert(table, fresh, "INSERT OR REPLACE")],
+    [
+      `UPDATE ${name}`,
+      `UPDATE OR REPLACE ${table} SET ${sets.join(", ")}
+       WHERE ${key ?? (table === "result_items" ? "result_id = 'r2'" : `${own[0]} = ${literal(own[1])}`)}`,
+    ],
+  ];
+}
+
+/** Which attacks the database accepts. Nothing stays: each is rolled back. */
+async function accepted(db: Db): Promise<string[]> {
+  const open: string[] = [];
+  const end = "UPDATE settings SET month_cap = -1";
+  for (const key of await keysOf(db)) {
+    for (const [name, text] of attacks(key)) {
+      if (name.startsWith("UPDATE settings")) continue; // It has one row.
+      const answer = await db.batch([db.prepare(text), db.prepare(end)]).then(
+        () => "no end",
+        (error: Error) => error.message,
+      );
+      if (/month_cap/.test(answer)) open.push(name);
+      else if (!/_exists|_fixed|append_only/.test(answer)) open.push(`${name}: ${answer}`);
+    }
+  }
+  return open.sort();
+}
+
+describe("REPLACE cannot take the place of somebody else's row", () => {
+  it.each(["OFF", "ON"])("by any key of any table, recursive_triggers %s", async (mode) => {
+    const db = await seeded();
+    await sql(db, `PRAGMA recursive_triggers = ${mode}`);
+    const before = await dump(db);
+    expect(await accepted(db)).toEqual(OPEN);
+    // Once more without the rollback: a refused statement changes nothing.
+    for (const key of await keysOf(db)) {
+      for (const [name, text] of attacks(key)) {
+        if (OPEN.includes(name) || name.startsWith("UPDATE settings")) continue;
+        await expect(sql(db, text), name).rejects.toThrow();
+      }
+    }
     expect(await dump(db)).toEqual(before);
-    expect(refusal).toMatch(/has no column named rowid/);
+    await sql(db, "PRAGMA recursive_triggers = OFF");
+  });
+
+  it("the same search finds the holes that 0003 closed", async () => {
+    const open = await accepted(await seeded("0002_admin.sql"));
+    expect(open).toEqual(
+      expect.arrayContaining([
+        "INSERT users (id)",
+        "INSERT users (account_no)",
+        "INSERT requests (id)",
+        "INSERT requests (lineage_id)",
+        "INSERT deletions (seq)",
+        "INSERT item_blocks (seq)",
+        "INSERT sessions (rowid)",
+        "INSERT results (manifest_key)",
+        "INSERT admin_passkeys (rowid)",
+      ]),
+    );
+    expect(open.length).toBeGreaterThan(40);
+  });
+
+  it("nor does it drop a person's own lineage without a trace", async () => {
+    const db = await seeded();
+    await sql(db, insert("lineages", { ...ROWS.lineages?.(3) }));
+    const before = await dump(db);
+    for (const text of [
+      insert("lineages", { ...ROWS.lineages?.(4), result_id: "r12" }, "INSERT OR REPLACE"),
+      insert("lineages", { ...ROWS.lineages?.(4), id: "l2", result_id: "r1" }, "INSERT OR REPLACE"),
+      "UPDATE OR REPLACE lineages SET result_id = 'r12' WHERE id = 'l3'",
+    ]) {
+      await expect(sql(db, text), text).rejects.toThrow(/row_exists/);
+    }
+    expect(await dump(db)).toEqual(before);
+  });
+
+  it("a cleared suspension is in the restore log, whichever way it was cleared", async () => {
+    const db = await seeded();
+    const blocks = { ...ROWS.blocks?.(1), suspended_at: null };
+    await sql(db, insert("blocks", blocks, "INSERT OR REPLACE"));
+    expect(
+      await sql(db, "SELECT kind, target_id, value FROM deletions ORDER BY seq DESC LIMIT 1"),
+    ).toEqual([
+      {
+        kind: "block_set",
+        target_id: "google:1:h1",
+        value: '{"suspended_at":null,"month_limit":null}',
+      },
+    ]);
   });
 });

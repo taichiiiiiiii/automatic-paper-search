@@ -11,6 +11,7 @@ export default defineConfig({
     ...(onD1 ? { fileParallelism: false, testTimeout: 30_000 } : {}),
     ...(onPractice
       ? {
+          globalSetup: ["test/support/login.ts"],
           fileParallelism: false,
           testTimeout: 180_000,
           hookTimeout: 120_000,

@@ -9,7 +9,7 @@
 | `src/accounts.ts`・`src/keyring.ts`・`src/sessions.ts` | 作成・退会・結び直し、ハッシュの鍵の版、セッションと確かめの途中 |
 | `src/builds.ts` | 生成の側。番号だけを受け取り、だれの依頼かは返さない |
 | `src/admin.ts` | 停止・再開・1 人の上限。操作の記録と同じまとまりで書く |
-| `src/operator/` | 管理者の役（`role.ts`）と、ハッシュの鍵の登録・廃止（`hash-keys.ts`）。画面の外の命令だけが使う。`index.ts` からは出さない |
+| `src/operator/` | 管理者の役（`role.ts`）、ハッシュの鍵の登録・廃止（`hash-keys.ts`）、DB を前の時点に戻した後の当て直し（`restore.ts`、§5.9）。画面の外の命令だけが使う（命令はまだ無い）。`index.ts` からは出さない |
 | `src/sweeps.ts` | 掃除（15 分・1 時間・1 日ごとに呼ぶ関数）。まだ何も呼んでいない |
 
 ## テスト
@@ -25,6 +25,19 @@
 コードと移行に `PRAGMA` を書かない。D1 では要求が終わっても残り、`ignore_check_constraints` は全員の `CHECK` を切ってしまう。
 
 `test` という名前の script を置かないのは、`pnpm -r test` を数える本番の公開の関門（`pages-release.yml`）に入れないため。依存を足していないのは、`pnpm-lock.yaml` を変えると生成の Container の配備が要るため。
+
+## REPLACE の守り
+
+コードは `REPLACE` を使わない（テストで見る）。それでも使われた時に他人の行が消えないよう、0001 と 0003 の trigger が断る。`test/rowid.test.ts` が、表と一意の索引を DB から読んで、行の番号を含む全部の番号で試す。表や索引を足したら、守りを足すか、ここに理由を書く。
+
+| 残した形 | なぜ残してよいか |
+|---|---|
+| `blocks` の主キーの `INSERT` | 停止と上限は `ON CONFLICT DO UPDATE` で書き、trigger からは `REPLACE` と見分けられない。どの書き方でも、変えた後の値が復元の控え（`deletions`）に残る。主キーの `UPDATE` は断る |
+| `requests` の「開いている依頼は 1 人 1 件」 | 消えるのは、同じ人の自分の依頼だけ。件数は `charges` に残り、掃除が台帳と突き合わせる |
+| `result_items` の主キーの `INSERT` | 列はこの 2 つだけなので、消える行と入る行が同じ。断ると、2 回来た完成の知らせ（`ON CONFLICT DO NOTHING`）が失敗する |
+| `hash_keys`・`settings` | 人の行ではない。`REPLACE` でできることは、ふつうの `UPDATE` でもできる。鍵の確かめの値が変われば、全員のログインが止まって気づく |
+
+守っているのは `REPLACE` だけ。生の `DELETE` や `UPDATE` は、表の決まり（最後の管理者、操作の記録など）に触れない限り通る。例えば最後の管理者の `identities` の行は `DELETE` で消せて、役は残るがログインできなくなる。
 
 ## 設計から決めたこと・足したこと
 

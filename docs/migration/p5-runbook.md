@@ -2765,7 +2765,10 @@ pnpm --filter @paperpilot/accounts practice:d1     # 全部のテスト + 本物
 pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にして、移行を 2 回当て、行の数を見る。約 15 秒
 ```
 
-`practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の 2 行（wrangler の当てた記録）だけ。
+- **1 つずつ流す。** 同じ DB を空にしながら使うので、2 つ同時には流さない。流している間は、ほかの端末でも wrangler を使わない。ログインの更新は前のものを無効にするので、2 つが同時に更新すると、この Mac がログアウトになりうる【推定】。
+- `practice:*` は、初めに 1 回だけ `wrangler auth token` でログインを読み（古ければここで更新し）、残りは全部それを使う。表示も保存もしない。途中で期限が切れて 401 になったら、もう一度流す。
+
+`practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の行（wrangler の当てた記録。移行 1 本に 1 行）だけ。
 
 ### 移行を手で当てる
 
@@ -2779,6 +2782,7 @@ pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にし
 DB=paperpilot-accounts-practice
 WR=<リポジトリ>/apps/api/node_modules/.bin/wrangler
 $WR d1 info $DB --json                          # 書く前に毎回、uuid が上の ID か見る
+$WR d1 migrations list $DB --remote             # これから当たるもの
 $WR d1 migrations apply $DB --remote            # 2 回目は No migrations to apply
 ```
 
@@ -2794,8 +2798,19 @@ $WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すの
 ```
 
 - 実測: 戻す命令は 3.5〜3.9 秒（wrangler の起動と ID の確かめを含む）、その後の最初の読みは 2.0〜2.7 秒（同じく起動を含む）。DB は 0.24 MB。大きい DB の時間は測っていない。
-- **時刻（`--timestamp`）では戻さない。** 08:38:44 を渡すと、08:36:44 を渡した時と同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。印が無い時だけ使い、戻した後に必ず中身を見る。
-- 戻すのは DB の全部。戻した後の当て直しは、設計 58 §5.9 の順（先に今の管理者、その後で控えを古い順）。
+- **控えた印があれば、印で戻す。** 時刻で聞くと、その時刻か、それより前でいちばん近い印が返る。練習では、08:38:44 と 08:36:44 に同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。
+- 戻すのは DB の全部で、当てた移行の記録も戻る。戻したら、行を当て直す前に `migrations list` を見て、足りない移行を当てる。当て直しの順番と、先に写しておくもの・止めておくものは、設計 58 §5.9。
+
+**印をだれも控えていなかった時**（思いがけない事故）
+
+```sh
+$WR d1 time-travel info $DB --timestamp=<事故の直前、例 2027-01-02T08:38:44Z> --json  # 1. 印を聞いて控える。まだ何も変わらない
+$WR d1 time-travel restore $DB --bookmark=<返った印>     # 2. 時刻ではなく、その印で戻す。previous_bookmark も控える
+$WR d1 migrations list $DB --remote                      # 3. 表の形はどこまでか
+$WR d1 execute $DB --remote --command "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM lineages) AS lineages, (SELECT max(at) FROM deletions) AS last_log"  # 4. 中身は思った時点か
+$WR d1 time-travel restore $DB --bookmark=<previous_bookmark>   # 5. 違えば元に戻し、時刻を変えて 1 から
+```
+
 - 戻せる回数は、10 分に 10 回まで（Cloudflare の文書）。
 
 ### 実測（2027-01-02）
@@ -2808,7 +2823,7 @@ $WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すの
 | セッションを作る ／ 確かめる | 1 ／ 2 | 1 ／ 2 | 5 ／ 0 |
 | 依頼 | 20 | 25 | 7 |
 | 生成の開始 | 3 | 3 | 4 |
-| 生成の完成（論文 100 本） | 526 | 1,526 | 313 |
+| 生成の完成（論文 100 本。0003 と、読む行を減らす直しの前） | 526 | 1,526 | 313 |
 | 一覧 ／ 1 件を開く | 103 ／ 102 | 104 ／ 102 | 0 |
 | 1 件の削除 ／ 退会 | 11 ／ 21 | 11 ／ 23 | 5 ／ 5 |
 | 利用の停止 | 40 | 44 | 6 |
