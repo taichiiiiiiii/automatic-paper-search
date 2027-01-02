@@ -1133,6 +1133,51 @@ export function buildReleaseBundle(
   };
 }
 
+/**
+ * #1202 (design 58 §8.3): what a passing private run leaves: the files of its
+ * one theme. Not a release: another schema, no aggregates, no gated tree, so
+ * `parseReleaseDraft`, the verify source and the Publisher's manifest check
+ * all refuse it. Where it is stored is design 58 row 5c.
+ */
+export const PRIVATE_RESULT_SCHEMA = "paperpilot-private-result-v1";
+export interface PrivateResult {
+  objects: Array<{ sha256: string; bytes: Buffer }>;
+  manifest: {
+    schema: typeof PRIVATE_RESULT_SCHEMA;
+    /** The base of the gate = the commit the image was built from. */
+    image_commit: string;
+    /** Every file of the theme directory → its sha256. */
+    files: Record<string, string>;
+    as_of: string;
+    gates: GateVerdict["gates"];
+  };
+}
+
+/** The private result of a passing verdict on `imageCommit`; `themeDir` = the candidate's directory. */
+export function buildPrivateResult(
+  repo: string,
+  verdict: GateVerdict,
+  imageCommit: string,
+  themeDir: string,
+): PrivateResult {
+  const release = buildReleaseBundle(repo, verdict, imageCommit);
+  const files = Object.fromEntries(
+    Object.entries(release.draft.files).filter(([path]) => path.startsWith(`${themeDir}/`)),
+  );
+  const shas = new Set(Object.values(files));
+  if (shas.size === 0) throw new Error(`the gated tree has no file in ${themeDir}`);
+  return {
+    objects: release.objects.filter((o) => shas.has(o.sha256)),
+    manifest: {
+      schema: PRIVATE_RESULT_SCHEMA,
+      image_commit: imageCommit,
+      files,
+      as_of: release.draft.as_of,
+      gates: verdict.gates,
+    },
+  };
+}
+
 /** #918: the result of fetching and restoring T (never a rejection). */
 export type TipPreparationOutcome =
   | { ok: true; repo: string; commit: string; phases: GatePhases }
@@ -1314,6 +1359,21 @@ async function execRootFor(
     return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`), imageCode ?? undefined);
   }
   throw new GateInputError("usage", "the gate's code form is neither tree nor image");
+}
+
+/**
+ * #1202 (design 58 §8.2, D-58-7): the private form gates on the commit the
+ * image was built from and on no other (`code_drift`, no verdict). An image
+ * that does not know its commit (`unknown`) has no private form.
+ */
+async function assertImageBase(appRoot: string, tip: string): Promise<void> {
+  const { readImageCode } = await import("./containerGateCode.js");
+  const { record } = readImageCode(appRoot);
+  if (!SHA1_RE.test(record.revision) || record.revision !== tip)
+    throw new GateInputError(
+      "code_drift",
+      `the private form's base must be the image's commit ${record.revision}, not ${tip}`,
+    );
 }
 
 /** #1027: the image form's refusal (containerGateCode.ts GateCodeError), or null. */
@@ -2361,6 +2421,11 @@ async function verifyGet(
  */
 export const VERIFY_POLL_MS = 5_000;
 /**
+ * #1202 (design 58 §8.4 S1): the private form's poll interval. Its wrapper does
+ * not follow the Worker's `retry-after` of a 202 (that is {@link VERIFY_POLL_MS}).
+ */
+export const VERIFY_PRIVATE_POLL_MS = 1_000;
+/**
  * #1044 (prefetch): the wrapper's own bound on the wait (apps/api
  * run-verify-wait.ts VERIFY_WAIT_MAX_MS, pinned equal by a test). The DO ends
  * the wait first (A's ceiling + 5 min); this only stops a wrapper whose DO
@@ -2435,6 +2500,8 @@ export async function waitVerifySource(opts: {
   fetchImpl: typeof fetch;
   max: number;
   pollMs?: number;
+  /** #1202: poll every `pollMs` whatever `retry-after` a 202 names (the private form). */
+  fixedPoll?: boolean;
   maxWaitMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -2464,7 +2531,7 @@ export async function waitVerifySource(opts: {
         wait_ms: now() - started,
       };
     const pause =
-      got.status === 202 && got.retryAfterMs !== null
+      got.status === 202 && got.retryAfterMs !== null && opts.fixedPoll !== true
         ? Math.min(30_000, Math.max(1_000, got.retryAfterMs))
         : pollMs;
     await sleep(Math.max(0, Math.min(pause, deadline - now())));
@@ -2494,6 +2561,17 @@ export interface ContainerVerifyGateOptions {
   log?: (line: string) => void;
   /** #1044 (prefetch): tests (default: setTimeout). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * #1202 (design 58 §8.2): the PRIVATE form. It calls the same `runGate`
+   * with the same arguments (G1-G10, all of G8's files, in order). What differs:
+   *  - T must be the commit the image was built from, whatever develop is now;
+   *  - the source must be A's ungated candidate;
+   *  - the wait polls every second;
+   *  - a pass gives a {@link PrivateResult} and never a `release`.
+   * It has NO entry: no start body, env name or Worker call maps to it and the
+   * run wrapper never passes it (`privateGate1202.test.ts`).
+   */
+  privateForm?: true;
 }
 
 /**
@@ -2517,7 +2595,10 @@ export interface ContainerVerifyGateOptions {
 export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): Promise<{
   verdict: GateVerdict | null;
   summary: GateVerdictSummary;
+  /** Always null for the private form. */
   release: ReleaseBundle | null;
+  /** #1202: only for a passing private run. */
+  privateResult?: PrivateResult;
   candidate: ReplayCandidate | null;
   eventTime: string | null;
   stages_ms?: GateStages;
@@ -2558,12 +2639,17 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
   };
   const req = opts.request;
   if (opts.code !== "image") return fail("usage", "a verify run gates with the image's code only");
+  const isPrivate = opts.privateForm === true;
+  if (isPrivate && req.source !== "candidate")
+    return fail("usage", "the private form gates an ungated candidate only");
   if (opts.resultUrl === null) return fail("verify_source_failed", "no run-result host");
   const resultUrl = opts.resultUrl;
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-verify-"));
     const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
+    // #1202: the private form's base is the image's own commit, before anything is fetched.
+    if (isPrivate) await assertImageBase(opts.appRoot, req.tip);
     // 1. The source release (pinned by the DO; the Worker checks its sha256).
     // #1044 (prefetch): T first (2. below), then the wait for the source.
     const readSource = async (): Promise<VerifySource> => {
@@ -2574,6 +2660,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
           url,
           fetchImpl,
           max: VERIFY_MANIFEST_MAX_BYTES,
+          ...(isPrivate ? { pollMs: VERIFY_PRIVATE_POLL_MS, fixedPoll: true } : {}),
           ...(opts.limits?.verifyPollMs !== undefined ? { pollMs: opts.limits.verifyPollMs } : {}),
           ...(opts.limits?.verifyWaitMaxMs !== undefined
             ? { maxWaitMs: opts.limits.verifyWaitMaxMs }
@@ -2750,7 +2837,14 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     phases.gate_ms = now() - gateStarted;
     const reported: GateVerdict = { ...verdict, tip: req.tip, base: req.tip };
     let release: ReleaseBundle | null = null;
-    if (reported.verdict === "pass") {
+    let privateResult: PrivateResult | null = null;
+    if (reported.verdict === "pass" && isPrivate) {
+      try {
+        privateResult = buildPrivateResult(repo, reported, req.tip, candidate.allowed[0]!);
+      } catch (e) {
+        log(`container-gate: no private result: ${(e as Error).message}\n`);
+      }
+    } else if (reported.verdict === "pass") {
       try {
         release = buildReleaseBundle(repo, reported, req.tip);
         log(
@@ -2764,6 +2858,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       verdict: reported,
       summary: gateVerdictSummary(reported, now() - started, null, phases, SEQUENTIAL_RUN),
       release,
+      ...(privateResult !== null ? { privateResult } : {}),
       candidate,
       eventTime,
       stages_ms: stages,

@@ -600,6 +600,28 @@ jobs:
               exit 1
             fi
           done
+          # #1202 (design 58 §8.2): the private form on the candidate of (8):
+          # the same tree and gates, no release; any T but the image's own
+          # commit (here: the same tree under another sha) has no verdict.
+          echo "== (11) the private form"
+          csmoke "--candidate --prefetch --private" private
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' cand-smoke/private.log
+          test "$(jq -c '[.tree, .files_sha256, .gates, .base]' cand-smoke/private.json)" = "$(jq -c '[.tree, .files_sha256, .gates, .base]' cand-smoke/paired.json)"
+          # the theme's directory in the gated tree (it replaces a theme of T, so T's side files too)
+          files="$(git ls-files data/published/themes/chain-of-thought-prompting | jq -Rsc 'split("\n") | map(select(. != "")) | sort')"
+          sed -n 's/^PAPERPILOT_PRIVATE_RESULT //p' cand-smoke/private.log | tee /dev/stderr \
+            | jq -e --arg tip "$tip" --argjson files "$files" '.image_commit == $tip and (.files | sort) == $files and .objects == ($files | length) and .release == false'
+          echo "== (12) the private form on another commit than the image's"
+          image_tip="$tip"
+          tip="$(git -c user.name=ci -c user.email=ci@example.invalid commit-tree 'HEAD^{tree}' -p HEAD -m other)"
+          csmoke "--candidate --prefetch --private" other
+          tip="$image_tip"
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"error",.*"reason":"code_drift"' cand-smoke/other.log
+          grep -F 'PAPERPILOT_VERIFY_REQUESTS []' cand-smoke/other.log
+          if [ -f cand-smoke/other.json ] || grep -qE '^PAPERPILOT_(RUN_RELEASE|PRIVATE_RESULT) ' cand-smoke/other.log; then
+            echo "::error::another commit gave a verdict or a result"
+            exit 1
+          fi
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |
           # Through the image ENTRYPOINT (as container.start() runs it) the
