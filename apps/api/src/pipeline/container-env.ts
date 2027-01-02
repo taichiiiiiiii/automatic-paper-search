@@ -182,8 +182,10 @@ export interface PipelineRunSpec {
    * tree). Networked builds only (not with `snapshot`). */
   gate?: PipelineGateRequest;
   /** #1108: set by RoutedRuns only (routed-runs.ts), never by parseRunSpec: an
-   * operator's start body cannot ask for it. */
-  routed?: { request_id: string };
+   * operator's start body cannot ask for it. #1203: `private` = a private build's
+   * own number is in `request_id`; such a run needs its slot's hold (private-pair.ts)
+   * and the cost permit in `enforce`. */
+  routed?: { request_id: string; private?: true };
 }
 
 /** #884: `{tip, tree}`, both 40 hex. */

@@ -1119,6 +1119,33 @@ rget cost | jq .
 
 **`enforce` にする前に**（別の承認が要る）: `record` で 1 か月数え、Cloudflare の請求の画面の使用量と比べる。数えた方が少なければ直すまで入れない。入れ方は 3 の `record` を `enforce` に替えるだけ。本番の Worker も #1194 の後の版であること（前の版は、枠が埋まったことを故障と数えて遮断器を開く）。
 
+### 非公開の生成の台帳（`PrivateLedger`、#1203、設計 58 §5.4）
+
+**今することは無い。** コードはあるが、どの Worker もクラスを export せず、migration も binding も無い。`pipeline-deploy` を流してもクラスは登録されず、前の版への戻し方も変わらない。受付もコードで閉じてある。
+
+**登録するのは PR 5c。** 使い始める直前に、次の 3 つだけの PR を 1 本作り、**それだけを配備する**:
+
+1. `apps/api/src/pipeline/worker.ts` に `export { PrivateLedger } from "./private-object.js";`
+2. `apps/api/wrangler.pipeline.jsonc` の `migrations` の**末尾**に `{ "tag": "v2", "new_sqlite_classes": ["PrivateLedger"] }`。`v1` の行は変えない。
+3. 「登録されていない」ことを見るテスト（`privateLedger1203.test.ts` の "no deploy registers the class"、`pipeline.test.ts` の migration と export）を直す。
+
+アカウントの Worker からの binding（`script_name: "paperpilot-pipeline"`）は、この配備が済んだ後の PR で足す。
+
+**配る前**: いつもの `pipeline-deploy` と同じ（遮断器を開き、動いている run が無いことを見る）。**配った後**: `rget cost` と、公開しない練習 1 本（「自動 1」の 8）が前と同じことを見る。空のクラスが 1 つ増えるだけで、`PipelineContainer` のデータ（費用の台帳、1 日の組の数）には触れない。Cloudflare 上での登録はまだ試していない。
+
+**`v2` を配った後は、戻し方が変わる**:
+
+- **それより前の版へ `wrangler rollback` できない**（Cloudflare の制約。DO のクラスを足した版をまたげない）。急いで止めるときは、版を戻さずに遮断器を開く（「自動 6」）。新しい依頼は GitHub で作られる。
+- 直すときは develop で直して、もう一度 `pipeline-deploy` を流す。
+- **登録の PR をそのまま revert して配らない。** `v2` の行が設定から消えると、wrangler は migration を `v1` から当て直そうとし、`v1` のクラスはもうあるので配備が失敗しうる。戻すときは、クラス・`export`・`v2` の行を残し、ほかを戻す。
+- クラスを消すのは別の migration（`deleted_classes`）で、中のデータも消える。
+
+**台帳を前の時点に戻した時**（DO の復元）: **D1 と見比べ終わるまで、15 分ごとの掃除（`sweepOften`）を流さない。** 掃除は台帳の言うとおりに件数を戻すので、古い台帳だと、使った件数まで戻してしまう。
+
+1. 掃除の予定を止め、新しい依頼の受付を閉じてから、台帳を戻す。
+2. 台帳の行と D1 の `charges`（`kind = 'build'`、`held` と `spent`）を、番号で見比べる。戻した時点より後に始まった番号は、台帳に無いか、まだ始まっていない形になっている。
+3. 違いを直してから、掃除、受付の順に戻す。その日の試みの数（50 回）も古い値に戻っているので、受付を開けるのは翌日（UTC）が安全。
+
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 
 `wrangler deploy` は deploy のたびに `wrangler-<base36 ms>` の tag を積み、古い tag を消さない。アカウントの image の上限は 50 GB。測定（2026-12-28、`wrangler containers images list` と registry の manifest）: 22 tag、layer の重複を除くと約 8.7 GB（tag ごとの合計は 10.3 GB）、新しい tag 1 本あたり約 405 MB の増加（共有の下の層は約 80 MB）。上限までは約 100 tag で、deploy が 1 日 7 本なら 2 週間ほど。
