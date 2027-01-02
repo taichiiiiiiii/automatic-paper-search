@@ -467,6 +467,10 @@ const TRAPS: Array<[string, string, RegExp | null, () => Candidate]> = [
   ],
 ];
 
+/** Without the clock of the run, which the words about a future event name. */
+const still = (v: unknown) =>
+  JSON.parse(JSON.stringify(v).replace(/after now \([^)]*\)/g, "after now"));
+
 describe("#1202: a lineage is refused alike in both forms", () => {
   it.each(TRAPS)("%s: %s", async (_name, who, says, plant) => {
     const c = plant();
@@ -478,7 +482,7 @@ describe("#1202: a lineage is refused alike in both forms", () => {
       expect(pub.r.verdict?.failures[0]?.gate).toBe(who);
       expect(pub.r.verdict?.failures.map((f) => f.detail).join("\n")).toMatch(says);
     }
-    expect(priv.r.verdict).toEqual(pub.r.verdict);
+    expect(still(priv.r.verdict)).toEqual(still(pub.r.verdict));
     expect(priv.r.summary.reason).toBe(pub.r.summary.reason);
     expect(priv.r.release).toBeNull();
     expect(priv.r.privateResult).toBeUndefined();
