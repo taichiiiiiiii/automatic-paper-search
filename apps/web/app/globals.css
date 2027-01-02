@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* #1196: the account screens style themselves with a CSS module and are not in
+   the published build; their files must not add utility classes to it. */
+@source not "./(account)";
+@source not "../components/account";
+@source not "../lib/account";
+@source not "../test/account";
+
 /*
  * Design tokens, ported from docs/assets/style.css `:root` (the current
  * GitHub Pages site's single source of truth for color / type / spacing)

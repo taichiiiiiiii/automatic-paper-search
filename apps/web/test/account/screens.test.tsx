@@ -193,7 +193,8 @@ describe("my lineages", () => {
   it("asks before deleting, with 「やめる」 focused, and can be dismissed", async () => {
     show(<MyScreen />);
     await says("Speech Enhancement");
-    const remove = screen.getAllByRole("button", { name: "「Speech Enhancement」を消す" })[0];
+    const [remove] = screen.getAllByRole("button", { name: "「Speech Enhancement」を消す" });
+    if (!remove) throw new Error("no delete button");
     remove.focus();
     fireEvent.click(remove);
     const dialog = screen.getByRole("dialog");
@@ -217,7 +218,8 @@ describe("my lineages", () => {
   ])("cancelling a %s request says what happens to the count", async (scenario, message) => {
     show(<MyScreen />, scenario);
     await says("Speech Enhancement");
-    fireEvent.click(screen.getAllByRole("button", { name: /を取り消す$/ })[0]);
+    const [stop] = screen.getAllByRole("button", { name: /を取り消す$/ });
+    fireEvent.click(stop as HTMLElement);
     expect(screen.getByRole("dialog").textContent).toContain(message);
   });
 

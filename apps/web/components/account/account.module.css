@@ -12,6 +12,10 @@
   outline: 2px solid var(--color-accent-strong);
   outline-offset: 2px;
 }
+/* A link inside a sentence is told apart by more than its colour (WCAG 1.4.1). */
+.main p a:not([class]) {
+  text-decoration: underline;
+}
 .sampleNote {
   margin: 0;
   font-size: var(--text-meta);
