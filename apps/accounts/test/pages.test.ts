@@ -98,7 +98,7 @@ describe("one address from the request to the finished lineage", () => {
       reason: "too_few_papers",
     });
     expect(await stateOf(db, a.id, two.lineageId)).toBe("cancelled");
-    expect((await listRequests(db, a.id)).map((r) => r.lineage_id).sort()).toEqual(
+    expect((await listRequests(db, a.id)).map((r) => r.view.id).sort()).toEqual(
       [one.lineageId, two.lineageId].sort(),
     );
     await sweepEndedRequests(db, NOW + 86_400);
@@ -216,7 +216,7 @@ describe("a new version of a lineage", () => {
     // The next try takes the failed one's place. Its refund stays a refund.
     const second = await open(db, a, "graph-nets", { rebuild: true });
     expect(second.lineageId).toBe(lineageId);
-    expect((await listRequests(db, a.id)).map((r) => r.id)).toEqual([second.requestId]);
+    expect((await listRequests(db, a.id)).map((r) => r.requestId)).toEqual([second.requestId]);
     expect(await chargeStates(db)).toEqual(["held", "refunded", "spent", "spent"]);
     await start(db, second.requestId, "b2");
     expect(await finish(db, "b2", "graph-nets", "res-2")).toBe("stored");
@@ -248,6 +248,44 @@ describe("a new version of a lineage", () => {
       state: "ready",
       rebuild: null,
     });
+  });
+});
+
+describe("a lineage beside an open request", () => {
+  const add = (db: Db, id: string, userId: string, resultId: string) =>
+    sql(db, "INSERT INTO lineages VALUES (?, ?, ?, 'T', 1)", id, userId, resultId);
+
+  it.each(["waiting", "building"])(
+    "of the same theme is refused while %s, and the page's ID still gets its lineage",
+    async (state) => {
+      const world = await newWorld();
+      const { db } = world;
+      const a = await join(world, "sub-a");
+      const b = await join(world, "sub-b");
+      await built(db, b.id, "graph-nets", "res-b");
+      await built(db, b.id, "speech", "res-s");
+      const { requestId, lineageId } = await open(db, a, "graph-nets");
+      if (state === "building") await start(db, requestId, "b");
+      await expect(add(db, "reused", a.id, "res-b")).rejects.toThrow(/request_is_open/);
+      // Another theme is no conflict.
+      await add(db, "other", a.id, "res-s");
+      await start(db, requestId, "b");
+      expect(await finish(db, "b", "graph-nets", "res-1")).toBe("stored");
+      expect(await stateOf(db, a.id, lineageId)).toBe("ready");
+      expect(await count(db, "lineages")).toBe(4);
+    },
+  );
+
+  it("is allowed once the request is over", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const b = await join(world, "sub-b");
+    await built(db, b.id, "graph-nets", "res-b");
+    const { requestId } = await open(db, a, "graph-nets");
+    await cancelRequest(db, { userId: a.id, requestId, now: NOW });
+    await add(db, "reused", a.id, "res-b");
+    expect(await stateOf(db, a.id, "reused")).toBe("ready");
   });
 });
 

@@ -112,7 +112,8 @@ CREATE TABLE requests (
   reason     TEXT,                                  -- 符号だけ
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CHECK (lineage_id <> id)                          -- 件数の記録から家系図をたどれないように
+  CHECK (lineage_id <> id),                         -- 件数の記録から家系図をたどれないように
+  CHECK (build_id IS NULL OR instr(build_id, substr(id, 9)) = 0)  -- 生成の番号からも。9 文字目から = private- の後
 ) STRICT;
 CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
 CREATE INDEX requests_build ON requests(build_id);
@@ -173,6 +174,20 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM lineages WHERE result_id = OLD.result_id);
 END;
 
+-- 家系図を、別のアカウントへ移さない
+CREATE TRIGGER lineage_owner_fixed BEFORE UPDATE OF id, user_id ON lineages
+WHEN NEW.id <> OLD.id OR NEW.user_id <> OLD.user_id
+BEGIN SELECT RAISE(ABORT, 'lineage_owner_is_fixed'); END;
+CREATE TRIGGER lineage_no_take BEFORE INSERT ON lineages
+WHEN EXISTS (SELECT 1 FROM lineages WHERE id = NEW.id AND user_id <> NEW.user_id)
+BEGIN SELECT RAISE(ABORT, 'lineage_owner_is_fixed'); END;
+-- 同じテーマの依頼が開いている人に、別の番号の家系図を足さない。待つ画面の番号が使えなくなる
+CREATE TRIGGER lineage_not_beside_request BEFORE INSERT ON lineages WHEN EXISTS (
+  SELECT 1 FROM requests w JOIN results r ON r.id = NEW.result_id
+  WHERE w.user_id = NEW.user_id AND w.theme_key = r.theme_key
+    AND w.state IN ('waiting','building') AND w.lineage_id <> NEW.id)
+BEGIN SELECT RAISE(ABORT, 'request_is_open'); END;
+
 -- 復元の控えは、コードではなく表の決まりで書く。書き忘れが起きない
 CREATE TRIGGER log_user_gone AFTER DELETE ON users
 BEGIN INSERT INTO deletions(kind, target_id, at) VALUES ('user', OLD.id, unixepoch()); END;
@@ -197,9 +212,9 @@ CREATE TRIGGER log_item_block_lift AFTER UPDATE OF lifted_at ON item_blocks
 BEGIN INSERT INTO deletions(kind, target_id, value, at) VALUES ('item_block', NEW.item_key,
   json_object('scope', NEW.scope, 'ref', NEW.ref, 'lifted_at', NEW.lifted_at), unixepoch()); END;
 
--- 退会した時から 12 か月を数え直す
+-- 退会した日から 12 か月を数え直す。秒を残すと、同じ時に持ち主を失った結果と結びつく
 CREATE TRIGGER block_keep AFTER DELETE ON identities
-BEGIN UPDATE blocks SET updated_at = unixepoch()
+BEGIN UPDATE blocks SET updated_at = unixepoch('now', 'start of day')
   WHERE provider = OLD.provider AND subject_hash = OLD.subject_hash; END;
 
 -- 管理者は、先に役を外さないと消せない。最後の 1 人の役は外せない

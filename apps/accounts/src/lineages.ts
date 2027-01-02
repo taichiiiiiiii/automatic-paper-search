@@ -1,5 +1,6 @@
 import { RESULT_IS_BLOCKED } from "./builds.js";
 import { batch, type Db, first, q, rows } from "./db.js";
+import type { RequestView } from "./requests.js";
 import { SETTLED_AT_DB } from "./time.js";
 
 /**
@@ -91,14 +92,11 @@ export async function openLineage(
   };
 }
 
-type RequestState = {
-  state: "waiting" | "building" | "failed" | "cancelled";
-  reason: string | null;
-};
+type RequestState = Pick<RequestView, "state" | "reason">;
 
 export type PageView =
-  /** Nothing to show yet. `reason` is set for `failed` only. */
-  | ({ id: string; title: string; requestedAt: number } & RequestState)
+  /** Nothing to show yet. */
+  | RequestView
   /** `rebuild` is the request for a new version, while there is one. */
   | (LineageView & { state: Visibility; rebuild: RequestState | null });
 

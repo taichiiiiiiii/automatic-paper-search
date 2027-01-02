@@ -488,7 +488,8 @@ CREATE TABLE requests (
   reason     TEXT,                                  -- 符号だけ
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CHECK (lineage_id <> id)                          -- 件数の記録から家系図をたどれないように
+  CHECK (lineage_id <> id),                         -- 件数の記録から家系図をたどれないように
+  CHECK (build_id IS NULL OR instr(build_id, substr(id, 9)) = 0)  -- 生成の番号からも。9 文字目から = private- の後
 ) STRICT;
 CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
 CREATE INDEX requests_build ON requests(build_id);
@@ -549,6 +550,20 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM lineages WHERE result_id = OLD.result_id);
 END;
 
+-- 家系図を、別のアカウントへ移さない
+CREATE TRIGGER lineage_owner_fixed BEFORE UPDATE OF id, user_id ON lineages
+WHEN NEW.id <> OLD.id OR NEW.user_id <> OLD.user_id
+BEGIN SELECT RAISE(ABORT, 'lineage_owner_is_fixed'); END;
+CREATE TRIGGER lineage_no_take BEFORE INSERT ON lineages
+WHEN EXISTS (SELECT 1 FROM lineages WHERE id = NEW.id AND user_id <> NEW.user_id)
+BEGIN SELECT RAISE(ABORT, 'lineage_owner_is_fixed'); END;
+-- 同じテーマの依頼が開いている人に、別の番号の家系図を足さない。待つ画面の番号が使えなくなる
+CREATE TRIGGER lineage_not_beside_request BEFORE INSERT ON lineages WHEN EXISTS (
+  SELECT 1 FROM requests w JOIN results r ON r.id = NEW.result_id
+  WHERE w.user_id = NEW.user_id AND w.theme_key = r.theme_key
+    AND w.state IN ('waiting','building') AND w.lineage_id <> NEW.id)
+BEGIN SELECT RAISE(ABORT, 'request_is_open'); END;
+
 -- 復元の控えは、コードではなく表の決まりで書く。書き忘れが起きない
 CREATE TRIGGER log_user_gone AFTER DELETE ON users
 BEGIN INSERT INTO deletions(kind, target_id, at) VALUES ('user', OLD.id, unixepoch()); END;
@@ -573,9 +588,9 @@ CREATE TRIGGER log_item_block_lift AFTER UPDATE OF lifted_at ON item_blocks
 BEGIN INSERT INTO deletions(kind, target_id, value, at) VALUES ('item_block', NEW.item_key,
   json_object('scope', NEW.scope, 'ref', NEW.ref, 'lifted_at', NEW.lifted_at), unixepoch()); END;
 
--- 退会した時から 12 か月を数え直す
+-- 退会した日から 12 か月を数え直す。秒を残すと、同じ時に持ち主を失った結果と結びつく
 CREATE TRIGGER block_keep AFTER DELETE ON identities
-BEGIN UPDATE blocks SET updated_at = unixepoch()
+BEGIN UPDATE blocks SET updated_at = unixepoch('now', 'start of day')
   WHERE provider = OLD.provider AND subject_hash = OLD.subject_hash; END;
 
 -- 管理者は、先に役を外さないと消せない。最後の 1 人の役は外せない
@@ -688,12 +703,16 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
   - 1 回の `batch()` で、(1) その月の held + spent が上限より少ない時だけ `charges` に入れ、(2) その行がある時だけ `requests` に入れる。同時の 2 つ目は `requests_one_open` で全部取り消される。
   - DO の取り置きも同じ番号で行い、繰り返しても 1 回と数える。
   - 戻すのは `held` からだけ、元の月に対して 1 回だけ。掃除は `requests` の有無ではなく、DO の台帳に同じ番号の生成があるかで決める。台帳が読めない時は何もしない。
+  - 翌月末を過ぎても、依頼が開いている間は消さない（月末に始まった生成が長引いた時、できた後の件数の行が無くなるため）。終われば次の掃除で消す。
   - 確定した行の時刻は、月の初めに丸める。行の番号（rowid）も持たない。秒・日・順番が残ると、退会した人の件数と、ほかの人がまだ持つ結果が結びつくため。
   - 失敗で戻した数は `refunded` を数える。`released` は、始まる前に断られた・取り消した分。
 - **`requests` は作成中だけの表。** 家系図の番号（`lineage_id`）は依頼の時に乱数で決め、できた時にそのまま `lineages.id` にする。待つ画面と、できた後の画面の URL が同じになる（#1200）。作り直しの依頼は、持っている家系図の番号を使う。前の作り直しの失敗が残っていれば、新しい依頼が置き換える。**件数と台帳の番号（`id`）は別の乱数**で、表の決まりでも同じ値を断る。2 つが並ぶのは `requests` の行の中だけなので、その行が消えると、残る件数から家系図をたどれない。2 つを一緒にログや操作の記録へ書かない。
+- **生成の番号（`build_id`）も、依頼の番号から作らない。** ファイルの場所に生成の番号が入ると、退会の後も `charges` からテーマへたどれる。依頼の番号を含む生成の番号は、表が断る（`CHECK`）。ハッシュなどで作り替えた番号や、ファイルの場所そのものは表では見つけられないので、生成の側のテストで見る。
+- **家系図の持ち主と番号は、後から変えられない。** `UPDATE` と、他人の番号を使う `INSERT`（`REPLACE`・upsert を含む）を trigger で断る。
+- **同じテーマの依頼が開いている人に、別の番号の家系図を足さない。** 足すと、できた時に待つ画面の番号が使えなくなる。trigger が断るので、使い回し（PR 7）は先に依頼の有無を見る。
 - できた時は、`results`・`lineages` を書くのと同じ `batch()` で依頼の行を消す。失敗・取り消しの行は、理由を見せるため 24 時間だけ残して消す。本人はその前でも消せる。件数は `charges` にあるので、消しても変わらない。
 - **家系図を消す時は、同じ番号の作り直しの依頼も同じ `batch()` で消す。** 残すと、できた時に同じ番号で戻ってしまう。件数の扱いは取り消しと同じ（始まる前なら戻し、始まった後は戻さない）。
-- **停止と 1 人の上限（`blocks`）は、ここを正とする。** アカウントがある間は、停止と 1 人の上限を期限で消さない。12 か月を数えるのは、退会した後だけ（長く停止していた人が、消して作り直すと解けるのを防ぐ）。掃除は、同じ番号の `identities` が無い行だけを対象にする。解除され、上限も既定に戻った行は、すぐ消してよい。
+- **停止と 1 人の上限（`blocks`）は、ここを正とする。** アカウントがある間は、停止と 1 人の上限を期限で消さない。12 か月を数えるのは、退会した後だけ（長く停止していた人が、消して作り直すと解けるのを防ぐ）。退会の時刻は日の初め（UTC）に丸めて書く。秒が残ると、同じ時に持ち主を失った結果と結びつくため。切り捨てなので、退会から 365 日より後に期限が来ることはない（早くなるのは 1 日未満）。掃除は、同じ番号の `identities` が無い行だけを対象にする。解除され、上限も既定に戻った行は、すぐ消してよい。
 - **持ち主のいない結果の掃除**: 1 時間ごと。`results` と持ち主の行は、同じ `batch()` で書く。掃除は、`unowned_since` から 12 時間たった結果だけを消す（24 時間以内の約束は守れる）。先に D1 で、持ち主がいない事を条件に `results` の行を消し、消えた時だけ R2 のファイルを消す。間で落ちた分は、D1 に行が無い R2 のファイルを 1 日 1 回探して消す（作成中の番号と、できて 2 時間以内の物は除く）。
 - 結果は書き換えず、版（途中・初版・拡張）ごとに 1 行にする。次の版が合格したら、持ち主の行の指す先を 1 回のまとまりで替え、前の版は掃除の対象になる。拡張は、前の版を指す全部の持ち主の行を替える。本人の作り直しは、その人の行だけを替える。
 - `REPLACE` は、消した時の守り（trigger）を通らずに行を置き換える。手元の試しで、`INSERT OR REPLACE` と `UPDATE OR REPLACE` で**最後の管理者が消え、操作の記録も書き換わることを確かめた**ので、断る決まりを足した。コードでも `REPLACE` を使わず、CI で禁止する。
@@ -725,7 +744,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 
 **実装の控え（PR 1、#1195。未配備）**: 表は §5.7 の SQL のまま、`apps/accounts/migrations/` に 2 本（最初の表・管理の表）で置いた。実装のレビューで、§5.7 に 4 つ足した: `charges` の `WITHOUT ROWID`、`results.manifest_key` の一意、`users` の行の番号と `identities` の持ち主を変えさせない trigger。読み方が分かれた所でどちらを採ったかは、`apps/accounts/README.md` にある。Worker の骨組み・スイッチ・配備の手順は、まだ作っていない。
 
-**#1200 の直し（未配備）**: まだどの D1 にも当てていないので、3 本目を足さずに 0001 を直した。`requests.lineage_id`（一意、`id` と同じ値を断る）、`identities` の `WITHOUT ROWID`、ログインの方法を取らせない trigger 2 つ。0002 は変えていない。
+**#1200 の直し（未配備）**: まだどの D1 にも当てていないので、3 本目を足さずに 0001 を直した。`requests.lineage_id`（一意、`id` と同じ値を断る）、`identities` の `WITHOUT ROWID`、ログインの方法を取らせない trigger 2 つ。レビューの後に、依頼の番号を含む `build_id` を断る決まり、`lineages` の持ち主と番号を変えさせない trigger 2 つ、開いている依頼の横に家系図を足させない trigger、`block_keep` の時刻を日に丸めることを足した。0002 は変えていない。
 
 ### 5.9 バックアップ・復元と、退会の関係
 
@@ -757,7 +776,13 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 3. 戻す時点を選び、Time Travel で戻す。
 4. **全員のセッションと確かめの途中を消す**（ログアウトした端末が戻るため）。管理者のパスキーも全部消す。
 5. **先に、今の管理者に役を付ける。** 戻した DB に今の管理者のアカウントが無いことがある。その時は、先に画面の外の命令でアカウントを作り直す。その後で、控えを古い順に当て直す: 退会、1 件の削除、役を外したこと、停止と**解除**、結果の停止と再開、論文の止め。1 件の削除は、`lineages.id` と `requests.lineage_id` の両方に当てる（戻した時点では、まだ依頼だったことがあるため）。逆にすると、戻した DB に古い管理者しかいない時、「最後の 1 人は外せない」の決まりで止まる。
-6. `charges` は写しを正として戻す。写しが取れなかった時、だれの件数かは台帳からは分からないので、1 人の件数は少なく数えることがある。**全体の件数と費用は DO にあるので、そちらの上限は緩まない。**
+6. `charges` は写しを正として戻す。写しが取れなかった時、だれの件数かは台帳からは分からないので、1 人の件数は少なく数えることがある。**全体の件数と費用は DO にあるので、そちらの上限は緩まない。** 件数を戻した後、`held` の件数を持たない、開いたままの依頼を消す。戻した時点の後に取り消した依頼などで、残すと、その人は「作成中」のまま次を頼めず、取り消しで全体の件数を 2 回戻しうる。消した後、同じ条件の行が 0 件であることを確かめる。
+
+   ```sql
+   DELETE FROM requests WHERE state IN ('waiting','building')
+     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.id = requests.id AND c.state = 'held');
+   ```
+
 7. R2 に無い結果を指す行を探し、「もう一度作れます」の状態にする。
 8. 退会した ID が 0 件、停止が写しと同じ、管理者が今の人だけであることを確かめる。パスキーを登録し直し、`owner` → 前の段 の順に開く。`admin` は最後。
 
@@ -793,7 +818,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 | 管理者の操作の記録（相手はアカウント番号だけ） | 不正な操作を見つけるため | 1 年 |
 | 家系図の一覧とテーマ名 | 本人に見せるため | 1 件の削除かアカウントの削除。持ち主がいなくなった結果は 24 時間以内 |
 | セッションのハッシュと日付 | ログインを保つため | ログアウト、期限切れの翌日 |
-| 作成件数（1 件 1 行、テーマ名なし） | 上限と悪用の防止 | 翌月末。**アカウントを消しても残す**（消して作り直すと上限をくぐれるため） |
+| 作成件数（1 件 1 行、テーマ名なし） | 上限と悪用の防止 | 翌月末（作成中の分は、終わるまで）。**アカウントを消しても残す**（消して作り直すと上限をくぐれるため） |
 | IP アドレス | 連打の防止 | 今と同じ約 1 時間 |
 
 「消える時」は今の DB から消える時。復元用の記録には、その後さらに最長 30 日残る（§5.9）。

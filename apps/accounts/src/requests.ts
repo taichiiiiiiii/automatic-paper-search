@@ -1,4 +1,4 @@
-import { batch, type Db, first, q } from "./db.js";
+import { batch, type Db, first, q, rows } from "./db.js";
 import { newId, newRequestId } from "./ids.js";
 import { MAX_LINEAGES_PER_USER, USER_MONTH_MAX } from "./limits.js";
 import { monthOf, nextMonthStart, SETTLED_AT } from "./time.js";
@@ -274,25 +274,35 @@ export async function removeEndedRequest(
   return gone !== null;
 }
 
+/** Safe to send to the owner's browser: no charge number. */
 export interface RequestView {
-  /** The charge's number: for the Worker, not for the browser. */
+  /** The page's address, `lineage_id` in the table. */
   id: string;
-  /** The page's address. */
-  lineage_id: string;
   title: string;
+  requestedAt: number;
   state: "waiting" | "building" | "failed" | "cancelled";
+  /** Set for `failed` only. */
   reason: string | null;
-  created_at: number;
 }
 
-/** The person's requests that are not finished, newest first. */
-export async function listRequests(db: Db, userId: string): Promise<RequestView[]> {
-  return (
-    await q(
+/**
+ * The person's requests that are not finished, newest first. Only `view` goes
+ * to the browser; `requestId` is for `cancelRequest` and the ledger.
+ */
+export async function listRequests(
+  db: Db,
+  userId: string,
+): Promise<Array<{ view: RequestView; requestId: string }>> {
+  const found = await rows<RequestView & { request_id: string; created_at: number }>(
+    q(
       db,
-      `SELECT id, lineage_id, title, state, reason, created_at FROM requests
-       WHERE user_id = :userId ORDER BY created_at DESC, id`,
+      `SELECT id AS request_id, lineage_id AS id, title, state, reason, created_at FROM requests
+       WHERE user_id = :userId ORDER BY created_at DESC, request_id`,
       { userId },
-    ).all<RequestView>()
-  ).results;
+    ),
+  );
+  return found.map(({ request_id: requestId, created_at: requestedAt, ...rest }) => ({
+    view: { ...rest, requestedAt },
+    requestId,
+  }));
 }

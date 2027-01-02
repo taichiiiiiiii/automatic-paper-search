@@ -4,6 +4,7 @@ import {
   createSession,
   deleteAccount,
   failBuild,
+  finishBuild,
   type Ledger,
   listLineages,
   listRequests,
@@ -33,6 +34,7 @@ import {
   joinAdmin,
   NOW,
   newWorld,
+  resultFor,
 } from "./support/world.js";
 
 useDatabases();
@@ -138,7 +140,9 @@ describe("held counts", () => {
       { id: running, state: "held" },
       { id: lost, state: "released" },
     ]);
-    expect(await listRequests(db, a.id)).toMatchObject([{ state: "failed", reason: "lost" }]);
+    expect(await listRequests(db, a.id)).toMatchObject([
+      { view: { state: "failed", reason: "lost" } },
+    ]);
     expect((await ask(db, a.id, "one")).status).toBe("created");
   });
 
@@ -206,6 +210,44 @@ describe("how long things stay", () => {
     expect(await months()).toHaveLength(3);
     await sweepCharges(db, Date.parse("2027-01-01T00:00:00Z") / 1000);
     expect(await months()).toEqual([{ month: "2026-12" }, { month: "2027-01" }]);
+  });
+
+  it("a count outlives its month while its request is open", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const at = (time: string) => Date.parse(time) / 1000;
+    const requestId = await asked(db, a.id, "one", { now: at("2027-01-31T23:50:00Z") });
+    await startBuild(db, { requestId, buildId: "b", now: at("2027-01-31T23:51:00Z") });
+    const march = at("2027-03-01T00:00:00Z");
+    await sweepCharges(db, march);
+    expect(await chargeStates(db)).toEqual(["held"]);
+    const result = resultFor("one", "res-1");
+    expect(await finishBuild(db, { buildId: "b", result, now: march + 60 })).toBe("stored");
+    expect(await sql(db, "SELECT state, month FROM charges")).toEqual([
+      { state: "spent", month: "2027-01" },
+    ]);
+    await sweepCharges(db, march + DAY);
+    expect(await count(db, "charges")).toBe(0);
+  });
+
+  it("leaving is noted by the day, which is never later than 12 months from it", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    await built(db, a.id, "one", "res-1");
+    await sql(db, "INSERT INTO blocks VALUES ('google', ?, 1, 1, NULL, 1)", a.hash);
+    await deleteAccount(db, a.id, NOW);
+    const [row] = await sql<{ noted: number; left: number }>(
+      db,
+      "SELECT b.updated_at AS noted, r.unowned_since AS left FROM blocks b, results r",
+    );
+    const { noted, left } = row as { noted: number; left: number };
+    expect(noted).toBe(left - (left % DAY));
+    await sweepBlocks(db, left + 364 * DAY - 1);
+    expect(await count(db, "blocks")).toBe(1);
+    await sweepBlocks(db, left + 365 * DAY);
+    expect(await count(db, "blocks")).toBe(0);
   });
 
   it("suspension: as long as the account, then 12 months from leaving", async () => {

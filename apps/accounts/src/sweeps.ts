@@ -142,9 +142,17 @@ export async function sweepOrphanFiles(db: Db, files: ResultFiles, now: number):
   return removed;
 }
 
-/** Counts stay until the end of the following month. */
+/**
+ * Counts stay until the end of the following month, and while their request
+ * is open: its end still has to settle the count.
+ */
 export async function sweepCharges(db: Db, now: number): Promise<void> {
-  await q(db, "DELETE FROM charges WHERE month < :oldest", { oldest: addMonths(now, -1) }).all();
+  await q(
+    db,
+    `DELETE FROM charges WHERE month < :oldest AND NOT EXISTS (
+       SELECT 1 FROM requests WHERE id = charges.id AND state IN ('waiting', 'building'))`,
+    { oldest: addMonths(now, -1) },
+  ).all();
 }
 
 /**

@@ -28,7 +28,7 @@ useDatabases();
  * Before the first database exists a change here is still allowed.
  */
 const PINNED: Record<string, string> = {
-  "0001_init.sql": "2b3845eb1c3ca24ec3b5ce78c96550bb8c37269514c8bd0967c7e85a2cbe88e7",
+  "0001_init.sql": "4dc3b235d5480e08e0b3aacfef016c58bce18590b0b0f0e70da6e9e66db61f84",
   "0002_admin.sql": "5cb8a53ae4d2f44e883f839b9c93f5806270f34a69393cf2407f0056263e6bbd",
 };
 

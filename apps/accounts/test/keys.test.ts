@@ -6,11 +6,13 @@ import {
   deleteAccount,
   type FlowBinding,
   findSession,
+  finishBuild,
   openKeyring,
   type RelinkWindow,
   relinkAccount,
   resolveSubject,
   signOut,
+  startBuild,
   suspendAccount,
   touchSession,
   useFlow,
@@ -19,6 +21,7 @@ import { registerHashKey, retireHashKey } from "../src/operator/hash-keys.js";
 import { dump, sql, useDatabases } from "./support/db.js";
 import {
   ask,
+  asked,
   built,
   count,
   join,
@@ -27,6 +30,7 @@ import {
   KEY_2,
   NOW,
   newWorld,
+  resultFor,
   type World,
 } from "./support/world.js";
 
@@ -100,6 +104,24 @@ describe("hash key versions", () => {
     });
     expect(await retireHashKey(next.db, 1)).toBe(true);
     expect(await retireHashKey(next.db, 2)).toBe(false);
+  });
+
+  it("a new version that is being built keeps its lineage across a key change", async () => {
+    const world = await newWorld();
+    const a = await join(world, "sub-a");
+    const lineageId = await built(world.db, a.id, "one", "res-1");
+    const requestId = await asked(world.db, a.id, "one", { rebuild: true });
+    await startBuild(world.db, { requestId, buildId: "b", now: NOW });
+    const { db, ring } = await rotate(world);
+    expect((await resolveSubject(db, ring, "google", "sub-a")).userId).toBe(a.id);
+    const result = resultFor("one", "res-2");
+    expect(await finishBuild(db, { buildId: "b", result, now: NOW })).toBe("stored");
+    expect(await sql(db, "SELECT id, user_id, result_id FROM lineages")).toEqual([
+      { id: lineageId, user_id: a.id, result_id: "res-2" },
+    ]);
+    expect(await sql(db, "SELECT DISTINCT state, key_version FROM charges")).toEqual([
+      { state: "spent", key_version: 2 },
+    ]);
   });
 
   it("leaving while suspended does not help, even across a key change", async () => {
@@ -246,6 +268,21 @@ describe("relinking after a lost key", () => {
 });
 
 describe("relinking, closer", () => {
+  it("leaves the lineage and a request that is being built as they are", async () => {
+    const { db, a, subject, window, sessionHash } = await lost();
+    await sql(db, "UPDATE blocks SET suspended_at = NULL");
+    const requestId = await asked(db, a.id, "one", { rebuild: true });
+    await startBuild(db, { requestId, buildId: "b", now: NOW });
+    const before = await sql(db, "SELECT id, user_id FROM lineages");
+    expect(await relinkAccount(db, { sessionHash, subject, window, now: NOW })).toBe("relinked");
+    const result = resultFor("one", "res-2");
+    expect(await finishBuild(db, { buildId: "b", result, now: NOW })).toBe("stored");
+    expect(await sql(db, "SELECT id, user_id FROM lineages")).toEqual(before);
+    expect(await sql(db, "SELECT DISTINCT state, key_version FROM charges")).toEqual([
+      { state: "spent", key_version: 2 },
+    ]);
+  });
+
   it("is refused for a session that is idle too long to sign in with", async () => {
     const { db, subject, window, sessionHash } = await lost();
     const later = NOW + 40 * DAY;
