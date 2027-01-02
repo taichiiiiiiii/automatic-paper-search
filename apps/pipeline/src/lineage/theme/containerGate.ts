@@ -2889,11 +2889,23 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     );
     // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
     const workers = gateVitestWorkers();
-    const gateDeadline = Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS);
-    const spawn = opts.spawn ?? containerGateSpawn(opts.appRoot, undefined, gateDeadline, workers);
+    const spawn =
+      opts.spawn ??
+      containerGateSpawn(
+        opts.appRoot,
+        undefined,
+        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+        workers,
+      );
     // #1202: the private form runs G8 beside G6.
     const besideSpawn = isPrivate
-      ? (opts.besideSpawn ?? containerBesideSpawn(opts.appRoot, undefined, gateDeadline, workers))
+      ? (opts.besideSpawn ??
+        containerBesideSpawn(
+          opts.appRoot,
+          undefined,
+          Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+          workers,
+        ))
       : undefined;
     // #895: everything is fetched; lock the egress before the gate runs.
     if (opts.lockEgress !== null) {
