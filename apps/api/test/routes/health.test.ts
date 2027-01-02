@@ -69,11 +69,12 @@ describe("GET /api/health", () => {
     expect(JSON.parse(body).pat_configured).toBe(true);
   });
 
-  it("returns exactly the documented fields", async () => {
+  it("returns exactly the documented fields (the planned_pause mark is not one, #1204)", async () => {
     const handler = createHealthHandler();
+    const planned_pause = JSON.stringify({ v: 1, reason: "r", since: "2027-01-02T08:16:00Z" });
     const body = await handler(
       new Request("https://worker.test/api/health"),
-      makeEnv({ CONFIG_KV: fakeKv({ namespace_tag: "preview" }) }),
+      makeEnv({ CONFIG_KV: fakeKv({ namespace_tag: "preview", planned_pause }) }),
     ).then(readHealth);
     expect(Object.keys(body).sort()).toEqual(
       [

@@ -238,6 +238,11 @@ export async function fetchThemeRunStatus(
 export interface ThemeApiState {
   /** The same KV switch the POST route enforces. */
   accepting: boolean;
+  /**
+   * #1204: the Worker answered that it does not accept requests. Both false =
+   * not known (no API base, no answer, or an answer without the switch).
+   */
+  paused: boolean;
   /** #1163: new themes can be read from the Worker before the site has them. */
   freshOn: boolean;
 }
@@ -251,15 +256,19 @@ export interface ThemeApiState {
 export async function fetchThemeApiState(
   apiBase: string | null | undefined,
 ): Promise<ThemeApiState> {
-  const closed = { accepting: false, freshOn: false };
-  if (!apiBase) return closed;
+  const unknown = { accepting: false, paused: false, freshOn: false };
+  if (!apiBase) return unknown;
   try {
     const res = await fetch(`${apiBase}/api/health`, { credentials: "omit", cache: "no-store" });
-    if (!res.ok) return closed;
+    if (!res.ok) return unknown;
     const data = (await res.json()) as { accepting?: unknown; theme_fresh?: unknown } | null;
-    return { accepting: data?.accepting === true, freshOn: data?.theme_fresh === "on" };
+    return {
+      accepting: data?.accepting === true,
+      paused: data?.accepting === false,
+      freshOn: data?.theme_fresh === "on",
+    };
   } catch {
-    return closed;
+    return unknown;
   }
 }
 

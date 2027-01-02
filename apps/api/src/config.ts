@@ -44,6 +44,10 @@ export const KV_KEY_THEME_ROUTE = "theme_route";
 // #1158 (design 57 §19.10.9, D-57-77): whether a new theme is shown before the
 // site has it. JSON, read by src/lib/theme-fresh-mode.ts; anything unexpected = off.
 export const KV_KEY_THEME_FRESH = "theme_fresh";
+// #1204: the operator's mark that `accepting` is off on purpose. JSON, read by
+// src/lib/planned-pause.ts for the daily watchdog only. It opens and stops
+// nothing: the accept switch stays KV_KEY_ACCEPTING alone.
+export const KV_KEY_PLANNED_PAUSE = "planned_pause";
 
 // Free-text label an operator sets in the SAME KV namespace the Worker is
 // bound to (not a `vars` default) — so GET /api/health reflects what the

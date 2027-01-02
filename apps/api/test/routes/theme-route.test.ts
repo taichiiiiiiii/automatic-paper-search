@@ -262,6 +262,6 @@ describe("GET /api/health and the route", () => {
   });
 
   it("the watchdog's reading of health is unchanged", async () => {
-    expect(await checkHealth(world().env)).toEqual([]);
+    expect((await checkHealth(world().env)).problems).toEqual([]);
   });
 });
