@@ -58,6 +58,7 @@ automatic-paper-search/
 ├── package.json / pnpm-workspace.yaml / pnpm-lock.yaml / tsconfig.base.json / biome.json
 ├── .lighthouserc.json                       # staticDistDir: ./apps/web/out
 ├── apps/
+│   ├── accounts/                          # アカウントの D1 の表とデータの層（設計 58。未配備、どの Worker からも使わない）
 │   ├── web/        # Next.js 静的書き出し（Cloudflare Pages）。app/・components/・lib/・scripts/・static/・test/
 │   ├── api/        # Hono on Cloudflare Workers。src/{app,index,config}.ts、routes/、lib/、durable/quota-object.ts
 │   │               # wrangler.jsonc（本番 paperpilot-themes）、wrangler.preview.jsonc（プレビュー、dry-run）
@@ -499,13 +500,14 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 |---|---|
 | `POST /api/themes` | origin が KV `origin_allowlist` に無ければ 403 → `accepting` が `"true"` でなければ 503 `paused`（枠も dispatch も使わない）→ `content-type` が JSON でなければ 415、1KB 超は 413 → 入力検査 → manifest で既存なら `exists`（manifest が読めなければ 503）→ 止める一覧にあれば 400 → 枠（IP ごと 5/時、全体 10/時・40/日、Durable Object で正確に数える）→ KV `theme_route` で行き先を決め、Workflow を起こすか `theme-on-demand.yml` を dispatch（#1108）。新規は `{ ok: true, status: "queued", slug, request_id }` |
 | `GET /api/health` | 読むだけ。`{ accepting, dispatch_mode, pat_configured, kv_namespace_tag, theme_route, theme_route_key, theme_fresh, theme_fresh_key }`。`theme_route`・`theme_route_key` は新しいテーマの依頼の行き先（`github`・`canary`・`cloudflare`。鍵が無い・読めない・形が違うときは `github`）と鍵の読め方（`valid`・`missing`・`invalid`・`unreadable`）（#1108）。遮断器はここに出ない。`theme_fresh`・`theme_fresh_key` は先出しの鍵の値（`off`・`record`・`on`）と読め方（#1158） |
-| `/api/theme-route/:op` | 運用者だけ（Bearer = `PUBLISHER_TOKEN`。無ければ 404。`PUBLISHER_ENABLED` が無くても動く）。`GET state`（台帳・遮断器・件数）、`POST breaker_open`・`breaker_close`・`mark_stuck`・`close_row`・`release`（待っている `canary` を、全部のテストの run を付けて放す）・`pat_check`（`GH_DISPATCH_PAT` で読めるか。`{"start_tests":true}` のときだけ develop の `tests.yml` を 1 本起こす）。`/api/theme-route/rehearsal/` の `start`・`status`・`stop`・`mark_stuck`・`close_row` は公開しない練習（#1108）。`GET fresh?slug=` は先出しの記録を見せ、`fresh_drop`（`{"slug"}`）はそのテーマの先出しをすぐ恒久的に止める（#1158） |
+| `/api/theme-route/:op` | 運用者だけ（Bearer = `PUBLISHER_TOKEN`。無ければ 404。`PUBLISHER_ENABLED` が無くても動く）。`GET state`（台帳・遮断器・件数）、`POST breaker_open`・`breaker_close`・`mark_stuck`・`close_row`・`release`（待っている `canary` を、全部のテストの run を付けて放す）・`pat_check`（`GH_DISPATCH_PAT` で読めるか。`{"start_tests":true}` のときだけ develop の `tests.yml` を 1 本起こす）。`/api/theme-route/rehearsal/` の `start`・`status`・`stop`・`mark_stuck`・`close_row` は公開しない練習（#1108）。`GET fresh?slug=` は先出しの記録を見せ、`fresh_drop`（`{"slug"}`）はそのテーマの先出しをすぐ恒久的に止める（#1158）。`GET cost` は費用の許しのスイッチ（pipeline の Worker の secret `COST_PERMIT`。無ければ切。2027-01-02 の値は `record`＝数えるだけ）と今月・先月の数（#1194。名前は出ない） |
 | `GET /api/themes/status` | 稼働中（R2-47）。`request_id` が無い・形が違えば 400 `invalid`。正しい形（`theme-<uuidv4>`）なら、先に依頼の台帳を読み（#1108）、台帳で答えられなければ（行が無い・読めない・GitHub で作る依頼）対応する `theme-on-demand` の run を GitHub から読む。どちらも `{ ok: true, status: "run", run }`（該当なしは `run: null`、実行中は `stage` 付き。GitHub の側は 15 秒キャッシュ）。台帳から答えた `run` には `notice`（`rebuilding`・`publish_stopped`・`stopped`・`same_theme`・`not_public` か `null`）が付く。経路の名前と理由は出さない。GitHub に聞けなければ 503。origin では止めない |
 | `GET /api/themes/fresh?slug=` | 先出し（#1158、設計 57 §19.10）。develop に commit 済みでサイトにまだ無いテーマの 4 ファイルの記録を `{ ok: true, fresh: { slug, commit, expires_at, files } }`（`files` は `sha256`・`size`）で返す。読むのは KV と非公開の R2（prod）だけで、台帳と GitHub は読まない。鍵が `on` でない・記録が無い・期限切れ・止める一覧・slug が不正・読めない・読み過ぎ（isolate ごとに 10 秒 300 回）は、どれも同じ `200` の `{ ok: true, fresh: null }`。origin では止めない（ACAO は許可した origin だけ）。`no-store`・`noindex`。HEAD は 404 |
 | `GET /api/themes/fresh/file?slug=&name=` | 上の記録の 1 ファイル（`name` は `manifest`・`rollup`・`quality`・`lineage`）。大きさと sha256 を確かめて返す。返せないときは同じ `200` の `{ ok: true, fresh: null }`（isolate で同時に 16 MiB まで） |
 | `OPTIONS /api/*` | CORS preflight。許可リストの origin だけ ACAO を返し、`Vary: Origin` |
 
 - **受付スイッチ:** KV `accepting` が文字列 `"true"` のときだけ受け付ける。値が無い・違う・読めないときは止まる（fail closed）。
+- **わざと止めた印（#1204）:** KV `planned_pause` = `{"v":1,"reason":"…","since":"2027-01-02T08:16:00Z"}`（UTC、欄の増減は不可）。受付が止まっていてこの印が正しいときだけ、毎日の見張りは異常ではなく状態として扱い、Issue を開かない。無い・読めない・形が違う・先の日時なら今までどおり知らせる。受付の開け閉めはしない。`/api/health` には出ない。手順は runbook の「運用: 新しいテーマの受付をわざと止める・再開する」。**2027-01-02 17:16 JST から受付は停止中（オーナーの決定）。`accepting` を `true` に戻すと依頼がまた全員に公開されるので、オーナーの指示なしに戻さない。**
 - **先出しのスイッチ:** KV `theme_fresh` = `{"v":1,"mode":"off"|"record"|"on"}`。無い・読めない・形が違うときは `off`。`off` は書かない・見せない、`record` は記録を書くだけで読者には見えない、`on` は読者に見せる（オーナーの承認が要る、D-57-72）。2027-01-02 の値は `record`（`/api/health` で確認）。手順は runbook の「自動 11」
 - **origin 許可リスト:** KV `origin_allowlist`（JSON 配列）。プレビューや `<hash>.<project>.pages.dev` を入れない。
 - **空打ちモード:** `DISPATCH_MODE=dry-run` は本番の ref・origin を指していれば拒否する。本番は常に `live`。
