@@ -226,6 +226,66 @@ describe("ArxivHtmlContextSource beside the walk (#1206)", () => {
     }, 60_000);
     expect(sent).toEqual(["0 2301.00001", "15000 2301.00003"]);
   });
+
+  it("a refused guess no walk page needs: the pages go on, more of them, inside the cap", async () => {
+    // The one case where the two orders may differ (design 54 §3.12). The walk
+    // needs A and B, works 16 s, then needs C-H; the guessed page U would be
+    // refused. Waiting for A and B leaves U a slot and its refusal ends arXiv
+    // for the run; beside the walk C-H come first and U is dropped unsent.
+    const U = "2301.00009";
+    const needed = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `2301.0000${n}`);
+    const run = async (background: boolean) => {
+      const sent: { id: string; at: number }[] = [];
+      let fetches = 0;
+      let endedAt = 0;
+      await checked(async () => {
+        const t0 = Date.now();
+        const src = new ArxivHtmlContextSource(null, {
+          sleep,
+          monotonicNow: () => Date.now(),
+          pacer: new ArxivPacer({
+            sleep,
+            clock: () => Date.now(),
+            delayMs: ARXIV_CRAWL_DELAY_MS,
+          }),
+          maxFetches: 10,
+          logger: { warn: () => {} },
+          fetchText: async (url) => {
+            const id = url.split("/").pop() as string;
+            sent.push({ id, at: Date.now() - t0 });
+            return { status: id === U ? 429 : 404, text: async () => "" };
+          },
+        });
+        const q = new ArxivBackground<null>({ clock: () => Date.now() });
+        const need = async (id: string) => {
+          const read = () => src.contexts(id, cited).then(() => null);
+          if (background) q.add(read);
+          else await read();
+        };
+        src.prefetch([...needed.slice(0, 2), U]);
+        for (const id of needed.slice(0, 2)) await need(id);
+        await sleep(16_000);
+        for (const id of needed.slice(2)) await need(id);
+        src.stopPrefetch();
+        await q.settle();
+        fetches = src.stats.fetches;
+        endedAt = Date.now() - t0;
+      }, 120_000);
+      return { sent, fetches, endedAt };
+    };
+    const off = await run(false);
+    const on = await run(true);
+    expect(off.sent.map((s) => s.id)).toEqual([...needed.slice(0, 2), U]);
+    expect(on.sent.map((s) => s.id)).toEqual(needed);
+    // More pages and a later end than before, so neither may be promised.
+    expect(on.sent.length).toBeGreaterThan(off.sent.length);
+    expect(on.endedAt).toBeGreaterThan(off.endedAt);
+    expect(on.fetches).toBeLessThanOrEqual(10);
+    for (const { sent } of [off, on])
+      sent.slice(1).forEach((s, i) => {
+        expect(s.at - (sent[i]?.at as number)).toBeGreaterThanOrEqual(ARXIV_CRAWL_DELAY_MS);
+      });
+  });
 });
 
 // ---------------------------------------------------------------------------

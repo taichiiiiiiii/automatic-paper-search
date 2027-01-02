@@ -1327,16 +1327,29 @@ start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を�
 
 **前の動きに戻す**（☐ 承認。image は作り直さない。次に始まる run から効く）:
 
+- **切り替えは、動いている Container が 0 台で、開いている依頼が無い時だけ。切り替えた直後の最初の run は数えない。** secret を入れる・消すと Worker の版が増え、Durable Object が作り直されるので、動いている run が壊れることがある（設計 57）。両方の slot が `running: false` であることを先に見る。消して on に戻す時も同じ。
 - Container: `cd apps/api && printf %s off | pnpm exec wrangler secret put PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。もう一度 on にするのは `pnpm exec wrangler secret delete PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。ちょうど `off` の時だけ効く。deploy では変わらない。
 - GitHub: `gh variable set PAPERPILOT_ARXIV_BACKGROUND --body off`。戻すのは `gh variable delete PAPERPILOT_ARXIV_BACKGROUND`。
 - 確かめ方: on の run のログには `arxiv html background: pairs=… waited=… replaced=… walk_blocked_s=…` の 1 行があり、`timing.cli.phases_ms` に `arxiv_wait` がある。off なら両方とも無い。
 
-**測り方**（☐ 承認。deploy の後。公開しない練習で、1 分野ずつ）: Neural Architecture Search → Meta-Learning → Image Super-Resolution。前の記録がある 3 分野で、縮みが大きい・中くらい・ほとんど無い見込みの順。
+**merge の後の順番**（☐ 承認）: ほかの merge を止める → merge → 動いている Container が 0 台で開いている依頼が無い時に `pipeline-deploy.yml` → image が develop と合っていることと、secret `PIPELINE_ARXIV_BACKGROUND` が無いことを確かめる → 下の練習。新しいテーマの受付は止めたままにする。
 
-1. すぐ下の「早めの S2 先読みの A/B（#1037）」と同じ形の body で、`--theme` を替え、`features` から `s2_readahead_early` を外す。deploy の直後の最初の run は数えない。
-2. 1 分野につき off と on を交互に 2 組以上。off は上の secret で切り替える（本番の run にも効く）。終わったら必ず消す。
-3. 見る数: `summary.duration`、`phases_ms` の各段と `arxiv_wait`、`arxiv_blocked_ms`、`s2_walk_ms`、`s2_backoff_429_ms`、`s2_429`、`arxiv_pages`。S2 の 429 の回り方で 1 本ごとに数十秒ゆれるので、1 組では決めない。
-4. 判定: 差の中央値が 10 秒以上なら残す。遅くなる分野が続く、`arxiv_pages` が増える、家系図の違いが off どうしの違いより大きい、のどれかなら off に戻して #1206 に書く。
+**測り方**（☐ 承認。deploy の後。公開しない練習で、1 分野ずつ、同時に 1 本だけ）: Neural Architecture Search → Meta-Learning → Image Super-Resolution。前の記録がある 3 分野で、縮みが大きい・中くらい・ほとんど無い見込みの順。
+
+1. すぐ下の「早めの S2 先読みの A/B（#1037）」と同じ形の body で、`--theme` を替え、`features` から `s2_readahead_early` を外す。deploy の直後と、切り替えるたびに、その後の最初の run は数えない。
+2. 1 分野につき off と on を交互に 2 組以上。1 本ずつでは安全かどうかしか分からず、速さは決められない。off は上の secret で、上の条件を守って切り替える（本番の run にも効く）。終わったら必ず消す。
+3. 比べるもの（S2 の 429 の回り方で 1 本ごとに数十秒ゆれるので、1 組では決めない）:
+   - on の run に、ログの `arxiv html background:` の行（`pairs`・`waited`・`replaced`）と `phases_ms.arxiv_wait` がある。
+   - `arxiv_pages` とページの一覧（結果の `arxiv_requests`）を off の run と比べる。`sent_ms` の間隔が全部 15 秒以上。
+   - 点・辺・強い関係とその引用文の違いを、off どうしの違いと比べる。
+   - たどり終わった時刻（`phases_ms` の `seeds` から `cross_node` までと `arxiv_wait` の合計）、`arxiv_blocked_ms`、`s2_walk_ms`、`s2_429`、`s2_backoff_429_ms`、`summary.duration`。
+   - V の準備が終わった時刻から A の終わりまでの余り（A が早くなる分、減る）。`oom_kills` が 0。
+4. 止める決まり:
+   - **すぐ off にする**（新しい run を始めず、動いている run を止めるか終わるのを待ち、上の条件がそろってから切り替える）: 間隔が 15 秒を切る。同じページを 2 回送る。使ったページが 10 を超える。断られた後に arXiv に送る。ページの答えが同じなのに、off の run にある強い関係が on で消える。
+   - **止めて調べる**: A が失敗する、時間切れになる。V が A の出したものを不合格にする。
+   - **off にして #1206 に書く**: 組ごとの差の中央値が 10 秒未満。同じ分野が何度も遅くなる。
+   - **その日の練習をやめる**: arXiv が 429 か 403 を返した。やり直さない。
+   - **例外**: 先読みが断られた run（ログの `arxiv html: prefetch of … answered …`、または `arxiv_requests` で `why` が `prefetch`、`status` が 429・403・5xx のもの）を含む組は、`arxiv_pages` が増えたことや遅くなったことを理由に off にしない。10 ページの中で、前より多く読み、時間が延びることがある（設計 54 §3.12）。この組は速さの中央値にも入れない。間隔・2 回送り・上限・断られた後に送らないことの決まりは、この組にも当てはまる。
 5. 途中の版（S5）の判断には、on の run の `phases_ms.arxiv_wait` を使う。途中の版が完成より早く出せるのは、この長さまで。今までの目安は「中央値で 40 秒以上縮むなら進める」。
 
 ### 早めの S2 先読みの A/B（#1037）
