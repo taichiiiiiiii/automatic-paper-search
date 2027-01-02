@@ -70,6 +70,7 @@ CREATE TABLE results (                              -- できた家系図の 1 �
   blocks_seen   INTEGER NOT NULL,                   -- 作る時に見た item_blocks の最後の番号
   unowned_since INTEGER DEFAULT (unixepoch())       -- 持ち主が付くまでは「いない」
 ) STRICT;
+CREATE UNIQUE INDEX results_manifest ON results(manifest_key);  -- 2 つの結果が同じファイルを指さない
 CREATE INDEX results_reuse ON results(theme_key, rules_version, built_at);
 CREATE INDEX results_unowned ON results(unowned_since);
 
@@ -125,7 +126,7 @@ CREATE TABLE charges (                              -- 1 件 1 行。退会し�
   state        TEXT NOT NULL CHECK (state IN ('held','spent','refunded','released')),
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の順番から、結果との結びつきが分からないように
 CREATE INDEX charges_month ON charges(provider, subject_hash, month, kind, state);
 
 CREATE TABLE blocks (                               -- 停止と 1 人の上限は、ここが正。退会しても残す
@@ -212,6 +213,11 @@ BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
 CREATE TRIGGER user_ids_fixed BEFORE UPDATE OF id, account_no ON users
 WHEN NEW.id <> OLD.id OR NEW.account_no <> OLD.account_no
 BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
+CREATE TRIGGER user_rowid_fixed BEFORE UPDATE ON users WHEN NEW.rowid <> OLD.rowid
+BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
+-- ログインの方法を、別のアカウントへ付け替えない
+CREATE TRIGGER identity_owner_fixed BEFORE UPDATE OF user_id ON identities WHEN NEW.user_id <> OLD.user_id
+BEGIN SELECT RAISE(ABORT, 'identity_owner_is_fixed'); END;
 
 -- 管理者は停止できない。停止中の人は管理者にできない
 CREATE TRIGGER admin_no_block_new BEFORE INSERT ON blocks WHEN NEW.suspended_at IS NOT NULL AND EXISTS (

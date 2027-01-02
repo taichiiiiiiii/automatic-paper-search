@@ -197,15 +197,21 @@ export async function withdrawRequest(db: Db, requestId: string, now: number): P
 
 /**
  * The person's own cancel. Before the build started the count comes back;
- * afterwards it stays used. False for another person's request, a missing
- * one, and one that is over: the caller answers all three the same.
+ * afterwards it stays used. Says which of the two it was, because only a
+ * waiting one also gives the whole-service count back in the ledger. Null for
+ * another person's request, a missing one, and one that is over: the caller
+ * answers all three the same.
  */
 export async function cancelRequest(
   db: Db,
   input: { userId: string; requestId: string; now: number },
-): Promise<boolean> {
+): Promise<"waiting" | "building" | null> {
   const mine = "id = :requestId AND user_id = :userId";
-  const [, cancelled] = await batch(db, [
+  const [was, , cancelled] = await batch(db, [
+    q(db, `SELECT state FROM requests WHERE ${mine} AND state IN ('waiting', 'building')`, {
+      userId: input.userId,
+      requestId: input.requestId,
+    }),
     q(
       db,
       `UPDATE charges SET ${SETTLED_AT}, state =
@@ -221,7 +227,7 @@ export async function cancelRequest(
       input,
     ),
   ]);
-  return cancelled?.[0] !== undefined;
+  return cancelled?.[0] ? (was?.[0]?.state as "waiting" | "building") : null;
 }
 
 export interface RequestView {

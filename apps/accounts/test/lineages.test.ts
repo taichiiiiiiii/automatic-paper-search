@@ -16,7 +16,7 @@ import {
   sweepUnownedResults,
 } from "../src/index.js";
 import { ACCOUNTS_ROOT, dump, sql, useDatabases } from "./support/db.js";
-import { asked, built, count, join, NOW, newWorld, resultFor } from "./support/world.js";
+import { asked, built, count, join, MONTH, NOW, newWorld, resultFor } from "./support/world.js";
 
 useDatabases();
 
@@ -35,7 +35,7 @@ describe("only the owner", () => {
     for (const id of [lineageId, "no-such-id"]) {
       expect(await openLineage(db, { userId: b.id, lineageId: id })).toBeNull();
       expect(await deleteLineage(db, { userId: b.id, lineageId: id })).toBe(false);
-      expect(await cancelRequest(db, { userId: b.id, requestId: id, now: NOW })).toBe(false);
+      expect(await cancelRequest(db, { userId: b.id, requestId: id, now: NOW })).toBeNull();
     }
     expect((await listLineages(db, b.id)).map((l) => l.title)).toEqual(["speech"]);
     expect(await listLineages(db, "no-such-user")).toEqual([]);
@@ -117,6 +117,54 @@ describe("one result, several owners", () => {
   });
 });
 
+describe("repeats and mix-ups of the generation side", () => {
+  it("a repeat with a fresh result ID but the same files is stored already", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const requestId = await asked(db, a.id, "graph-nets");
+    await startBuild(db, { requestId, buildId: "b", now: NOW });
+    const result = resultFor("graph-nets", "res-1");
+    await finishBuild(db, { buildId: "b", result, now: NOW });
+    const again = { ...result, id: "res-other" };
+    expect(await finishBuild(db, { buildId: "b", result: again, now: NOW })).toBe("stored");
+    expect(await sql(db, "SELECT id FROM results")).toEqual([{ id: "res-1" }]);
+  });
+
+  it("two results cannot share files, which the sweep of one would delete", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    await built(db, a.id, "graph-nets", "res-1");
+    const before = await dump(db);
+    const result = resultFor("graph-nets", "res-2", {
+      manifestKey: "results/res-1/manifest.json",
+    });
+    await expect(replaceResult(db, { previousId: "res-1", result })).rejects.toThrow(/UNIQUE/);
+    expect(await dump(db)).toEqual(before);
+  });
+
+  it("a person who joins after the end gets the result when the end is repeated", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const b = await join(world, "sub-b");
+    const late = await asked(db, b.id, "graph-nets");
+    const first = await asked(db, a.id, "graph-nets");
+    await startBuild(db, { requestId: first, buildId: "b", now: NOW });
+    const finish = { buildId: "b", result: resultFor("graph-nets", "res-1"), now: NOW };
+    expect(await finishBuild(db, finish)).toBe("stored");
+    await startBuild(db, { requestId: late, buildId: "b", now: NOW });
+    expect(await finishBuild(db, finish)).toBe("stored");
+    expect(await count(db, "requests")).toBe(0);
+    expect(await listLineages(db, b.id)).toHaveLength(1);
+    expect(await sql(db, "SELECT state FROM charges")).toEqual([
+      { state: "spent" },
+      { state: "spent" },
+    ]);
+  });
+});
+
 describe("removal requests", () => {
   const block = (db: Parameters<typeof sql>[0], item: string, scope: string) =>
     sql(
@@ -169,6 +217,67 @@ describe("removal requests", () => {
   });
 });
 
+describe("a stopped result and careless builders", () => {
+  it("an expansion does not bring a stopped result back", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const lineageId = await built(db, a.id, "graph-nets", "res-1");
+    await sql(db, "UPDATE results SET state = 'stopped' WHERE id = 'res-1'");
+    const result = resultFor("graph-nets", "res-2", { stage: "expanded" });
+    expect(await replaceResult(db, { previousId: "res-1", result })).toBe("nobody");
+    expect(await openLineage(db, { userId: a.id, lineageId })).toMatchObject({
+      view: { visibility: "withheld" },
+      file: null,
+    });
+  });
+
+  it("nor does a repeat of an expansion that was saved before the stop", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const b = await join(world, "sub-b");
+    await built(db, a.id, "graph-nets", "res-1");
+    const result = resultFor("graph-nets", "res-2", { stage: "expanded" });
+    expect(await replaceResult(db, { previousId: "res-1", result })).toBe("stored");
+    await sql(db, "INSERT INTO lineages VALUES ('l-b', ?, 'res-1', 'T', 1)", b.id);
+    await sql(db, "UPDATE results SET state = 'stopped' WHERE id = 'res-1'");
+    await replaceResult(db, { previousId: "res-1", result });
+    expect(await openLineage(db, { userId: b.id, lineageId: "l-b" })).toMatchObject({
+      view: { visibility: "withheld" },
+      file: null,
+    });
+  });
+
+  it("a build cannot claim to have seen removals that had not arrived", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const requestId = await asked(db, a.id, "graph-nets");
+    await startBuild(db, { requestId, buildId: "b", now: NOW });
+    const result = resultFor("graph-nets", "res-1", { blocksSeen: 1e9 });
+    expect(await finishBuild(db, { buildId: "b", result, now: NOW })).toBe("stored");
+    await sql(
+      db,
+      "INSERT INTO item_blocks (item_key, scope, ref, created_at) VALUES ('author:A1', 'quote', 'r', 1)",
+    );
+    expect(await listLineages(db, a.id)).toMatchObject([{ visibility: "withheld" }]);
+  });
+
+  it("a result without a paper is not stored: no removal could find it", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const requestId = await asked(db, a.id, "graph-nets");
+    await startBuild(db, { requestId, buildId: "b", now: NOW });
+    for (const items of [[], ["author:A1"]]) {
+      const result = resultFor("graph-nets", "res-1", { items });
+      await expect(finishBuild(db, { buildId: "b", result, now: NOW })).rejects.toThrow(TypeError);
+    }
+    expect(await count(db, "results")).toBe(0);
+  });
+});
+
 describe("after create and delete", () => {
   /** Values of one row that a second row could be joined on. */
   const marks = (row: Record<string, unknown>) =>
@@ -210,6 +319,31 @@ describe("after create and delete", () => {
     await sweepUnownedResults(db, noFiles, NOW + 24 * HOUR);
     await sweepEndedRequests(db, NOW + 24 * HOUR);
     expect(/zebra/i.test(JSON.stringify(await dump(db)))).toBe(false);
+  });
+
+  it("neither the day nor the row order ties a count to a result others still have", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const b = await join(world, "sub-b");
+    // Mid-month: every settled count carries the first day of its month.
+    const now = Date.parse(`${MONTH}-15T12:00:00Z`) / 1000;
+    for (const person of [a, b]) {
+      const requestId = await asked(db, person.id, "zebra-nets", { now });
+      await startBuild(db, { requestId, buildId: "shared", now });
+    }
+    const result = resultFor("zebra-nets", "res-1", { builtAt: now + 5 });
+    await finishBuild(db, { buildId: "shared", result, now: now + 5 });
+    await deleteAccount(db, a.id, now + 9);
+    expect(await count(db, "results")).toBe(1);
+    expect(
+      await sql(
+        db,
+        `SELECT r.theme FROM charges c JOIN results r
+         ON r.built_at / 86400 IN (c.created_at / 86400, c.updated_at / 86400)`,
+      ),
+    ).toEqual([]);
+    await expect(sql(db, "SELECT rowid FROM charges")).rejects.toThrow(/no such column/);
   });
 
   it("a deleted account leaves only its count and its log line", async () => {

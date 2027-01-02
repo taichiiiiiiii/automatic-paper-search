@@ -7,7 +7,10 @@ import { SETTLED_AT } from "./time.js";
  * learns or returns whose they are.
  */
 
-/** Marks a waiting request as started. False if it was cancelled meanwhile. */
+/**
+ * Marks a waiting request as started. True again when the same call is
+ * repeated; false if it was cancelled meanwhile or has another build.
+ */
 export async function startBuild(
   db: Db,
   input: { requestId: string; buildId: string; now: number },
@@ -16,7 +19,9 @@ export async function startBuild(
     q(
       db,
       `UPDATE requests SET state = 'building', build_id = :buildId, updated_at = :now
-       WHERE id = :requestId AND state = 'waiting' RETURNING id`,
+       WHERE id = :requestId
+         AND (state = 'waiting' OR (state = 'building' AND build_id = :buildId))
+       RETURNING id`,
       input,
     ),
   );
@@ -42,7 +47,8 @@ export interface NewResult {
 
 /**
  * - `stored`: the result is saved and its owners point at it (also when the
- *   same call is repeated after a lost answer).
+ *   same call is repeated after a lost answer, or the files are in use under
+ *   another result ID).
  * - `blocked`: a removal request arrived during the build. Nothing changed.
  * - `nobody`: no one waits for it any more. Nothing was written, so the
  *   caller deletes the files.
@@ -69,6 +75,9 @@ function insertResult(
 ): Statement[] {
   const bad = result.items.find((item) => !ITEM.test(item));
   if (bad !== undefined) throw new TypeError("a result item is paper:<id> or author:<id>");
+  if (!result.items.some((item) => item.startsWith("paper:"))) {
+    throw new TypeError("a result names its papers, or no removal request can find it");
+  }
   const items = JSON.stringify([...new Set(result.items)]);
   return [
     q(
@@ -76,8 +85,10 @@ function insertResult(
       `INSERT INTO results (id, theme_key, theme, stage, rules_version, manifest_key,
          manifest_sha, papers, state, built_at, blocks_seen)
        SELECT :id, :themeKey, :theme, :stage, :rulesVersion, :manifestKey,
-         :manifestSha, :papers, 'ready', :builtAt, :blocksSeen
-       WHERE ${wanted} AND NOT ${NEW_RESULT_IS_BLOCKED}`,
+         :manifestSha, :papers, 'ready', :builtAt,
+         min(:blocksSeen, (SELECT COALESCE(max(seq), 0) FROM item_blocks))
+       WHERE ${wanted} AND NOT ${NEW_RESULT_IS_BLOCKED}
+         AND NOT EXISTS (SELECT 1 FROM results WHERE id = :id)`,
       { ...result, items, ...values },
     ),
     q(
@@ -94,9 +105,15 @@ function insertResult(
 function readOutcome(db: Db, result: NewResult): Statement {
   return q(
     db,
-    `SELECT EXISTS (SELECT 1 FROM results WHERE id = :id) AS stored,
+    `SELECT EXISTS (SELECT 1 FROM results
+         WHERE id = :id OR manifest_key = :manifestKey) AS stored,
        ${NEW_RESULT_IS_BLOCKED} AS blocked`,
-    { id: result.id, items: JSON.stringify(result.items), blocksSeen: result.blocksSeen },
+    {
+      id: result.id,
+      manifestKey: result.manifestKey,
+      items: JSON.stringify(result.items),
+      blocksSeen: result.blocksSeen,
+    },
   );
 }
 
@@ -158,7 +175,8 @@ export async function finishBuild(
 
 /**
  * Replaces a result by its expanded version for everybody who still points at
- * it. Costs no count. The earlier version has no owner then and is swept.
+ * it. Costs no count. The earlier version has no owner then and is swept. A
+ * stopped result is not replaced: that would show it again.
  */
 export async function replaceResult(
   db: Db,
@@ -171,13 +189,14 @@ export async function replaceResult(
         db,
         result,
         `EXISTS (SELECT 1 FROM lineages l JOIN results p ON p.id = l.result_id
-           WHERE p.id = :previousId AND p.theme_key = :themeKey)`,
+           WHERE p.id = :previousId AND p.theme_key = :themeKey AND p.state = 'ready')`,
         { previousId },
       ),
       q(
         db,
         `UPDATE lineages SET result_id = :id
-         WHERE result_id = :previousId AND EXISTS (SELECT 1 FROM results WHERE id = :id)`,
+         WHERE result_id = :previousId AND EXISTS (SELECT 1 FROM results WHERE id = :id)
+           AND EXISTS (SELECT 1 FROM results WHERE id = :previousId AND state = 'ready')`,
         { previousId, id: result.id },
       ),
       readOutcome(db, result),

@@ -170,9 +170,10 @@ describe("counting a request", () => {
         db,
         `INSERT INTO results (id, theme_key, theme, stage, rules_version, manifest_key,
            manifest_sha, papers, state, built_at, blocks_seen)
-         VALUES (?, ?, 'T', 'quick', 'r1', 'm', 's', 1, 'ready', 1, 0)`,
+         VALUES (?, ?, 'T', 'quick', 'r1', ?, 's', 1, 'ready', 1, 0)`,
         `r-${i}`,
         `k-${i}`,
+        `m-${i}`,
       );
       await sql(db, "INSERT INTO lineages VALUES (?, ?, ?, 'T', 1)", `l-${i}`, a.id, `r-${i}`);
     }
@@ -197,12 +198,13 @@ describe("giving a count back", () => {
     const { db } = world;
     const a = await join(world, "sub-a");
     const first = await asked(db, a.id, "one");
-    expect(await cancelRequest(db, { userId: a.id, requestId: first, now: NOW })).toBe(true);
+    expect(await cancelRequest(db, { userId: a.id, requestId: first, now: NOW })).toBe("waiting");
     expect(await chargeStates(db)).toEqual(["released"]);
     expect(await startBuild(db, { requestId: first, buildId: "b1", now: NOW })).toBe(false);
     const second = await asked(db, a.id, "two");
     expect(await startBuild(db, { requestId: second, buildId: "b2", now: NOW })).toBe(true);
-    await cancelRequest(db, { userId: a.id, requestId: second, now: NOW });
+    expect(await cancelRequest(db, { userId: a.id, requestId: second, now: NOW })).toBe("building");
+    expect(await cancelRequest(db, { userId: a.id, requestId: second, now: NOW })).toBeNull();
     expect(await chargeStates(db)).toEqual(["released", "spent"]);
     expect(
       await finishBuild(db, { buildId: "b2", result: resultFor("two", "res-2"), now: NOW }),
@@ -218,7 +220,7 @@ describe("giving a count back", () => {
     const requestId = await asked(db, a.id, "one");
     const theirs = await cancelRequest(db, { userId: b.id, requestId, now: NOW });
     const missing = await cancelRequest(db, { userId: b.id, requestId: "private-x", now: NOW });
-    expect([theirs, missing]).toEqual([false, false]);
+    expect([theirs, missing]).toEqual([null, null]);
     expect(await chargeStates(db)).toEqual(["held"]);
     expect(await listRequests(db, b.id)).toEqual([]);
     expect((await listRequests(db, a.id))[0]?.state).toBe("waiting");
@@ -232,7 +234,7 @@ describe("giving a count back", () => {
     const { requestId, buildId } = await failed(db, a.id, "two");
     const after = await sql(db, "SELECT * FROM charges ORDER BY id");
     expect(await failBuild(db, { buildId, reason: "checks_failed", now: NOW + 9 })).toBe(0);
-    expect(await cancelRequest(db, { userId: a.id, requestId, now: NOW + 9 })).toBe(false);
+    expect(await cancelRequest(db, { userId: a.id, requestId, now: NOW + 9 })).toBeNull();
     expect(await withdrawRequest(db, requestId, NOW + 9)).toBe(false);
     expect(await sql(db, "SELECT * FROM charges ORDER BY id")).toEqual(after);
     expect(await chargeStates(db)).toEqual(["refunded", "spent"]);
@@ -288,6 +290,20 @@ describe("giving a count back", () => {
     await startBuild(db, { requestId: second, buildId: "b", now: NOW });
     expect(await withdrawRequest(db, second, NOW)).toBe(false);
     expect(await chargeStates(db)).toEqual(["held", "released"]);
+  });
+});
+
+describe("starting a build", () => {
+  it("can be repeated after a lost answer, for the same build only", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const requestId = await asked(db, a.id, "one");
+    const start = (buildId: string) => startBuild(db, { requestId, buildId, now: NOW });
+    expect([await start("b1"), await start("b1"), await start("b2")]).toEqual([true, true, false]);
+    expect(await sql(db, "SELECT state, build_id FROM requests")).toEqual([
+      { state: "building", build_id: "b1" },
+    ]);
   });
 });
 

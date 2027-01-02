@@ -21,9 +21,9 @@ export function nextMonthStart(now: number): number {
 }
 
 /**
- * The times of a settled charge, to the day only. A charge carries the
- * person's hash and outlives the account; a time equal to a result's would
- * tell which theme it paid for.
+ * A settled charge carries no time but its month. It has the person's hash and
+ * outlives the account; a time or day equal to a result's would tell which
+ * theme it paid for. (The table has no rowid for the same reason.)
  */
 export const SETTLED_AT =
-  "created_at = created_at - created_at % 86400, updated_at = :now - :now % 86400";
+  "created_at = unixepoch(month || '-01'), updated_at = min(:now, unixepoch(month || '-01'))";

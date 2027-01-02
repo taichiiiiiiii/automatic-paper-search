@@ -41,10 +41,9 @@ export async function setRole(
     reason: string;
     /** The issue with the owner's approval. */
     issue: number;
-    now: number;
   },
 ): Promise<RoleOutcome> {
-  const { accountNo, role, now } = input;
+  const { accountNo, role } = input;
   const reason = input.reason.trim();
   if (!ACCOUNT_NO.test(accountNo)) throw new RangeError("account number");
   if (accountNo !== input.confirmAccountNo) throw new RangeError("the two numbers differ");
@@ -59,19 +58,19 @@ export async function setRole(
     ELSE (SELECT count(*) FROM users WHERE role = 'admin') > 1 END`;
   const at = { accountNo, role };
   const mine = `user_id IN (SELECT u.id FROM users u WHERE ${allowed})`;
-  const audit = { ...at, now, reason: `#${input.issue} ${reason}` };
+  const audit = { ...at, reason: `#${input.issue} ${reason}` };
   const results = await batch(db, [
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, reason, before, after, result)
-       SELECT :now, 'operator', 'role', :accountNo, :reason, u.role, :role, 'ok'
+       SELECT unixepoch(), 'operator', 'role', :accountNo, :reason, u.role, :role, 'ok'
        FROM users u WHERE ${allowed}`,
       audit,
     ),
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, reason, after, result)
-       SELECT :now, 'operator', 'role', :accountNo, :reason, :role, 'refused'
+       SELECT unixepoch(), 'operator', 'role', :accountNo, :reason, :role, 'refused'
        WHERE NOT EXISTS (SELECT 1 FROM users u WHERE ${allowed})`,
       audit,
     ),

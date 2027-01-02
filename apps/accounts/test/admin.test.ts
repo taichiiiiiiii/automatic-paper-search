@@ -28,7 +28,6 @@ const role = (person: Person, to: "user" | "admin", more: object = {}) => ({
   role: to,
   reason: "test",
   issue: 1,
-  now: NOW,
   ...more,
 });
 
@@ -235,6 +234,25 @@ describe("the administrator role", () => {
     expect(await isAdmin(db, a.id)).toBe(true);
   });
 
+  it("row numbers and the owner of a sign-in method are fixed too", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await joinAdmin(world, "sub-a");
+    const u = await join(world, "sub-u");
+    await expect(
+      sql(
+        db,
+        `UPDATE OR REPLACE users SET rowid = (SELECT rowid FROM users WHERE id = '${a.id}')
+         WHERE id = '${u.id}'`,
+      ),
+    ).rejects.toThrow(/user_ids_are_fixed/);
+    await expect(
+      sql(db, `UPDATE identities SET user_id = '${u.id}' WHERE user_id = '${a.id}'`),
+    ).rejects.toThrow(/identity_owner_is_fixed/);
+    expect(await isAdmin(db, a.id)).toBe(true);
+    expect(await count(db, "users")).toBe(2);
+  });
+
   it("cannot be changed through what the Worker imports", () => {
     expect(Object.keys(api).filter((name) => /role|describeAccount/i.test(name))).toEqual([]);
   });
@@ -265,6 +283,23 @@ describe("audit rows", () => {
     await add(NOW - 367 * DAY);
     await api.sweepRecords(db, NOW);
     expect(await sql(db, "SELECT * FROM admin_audit")).toEqual(before);
+  });
+
+  it("carry the database's time, whatever time the caller gives", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const admin = await joinAdmin(world, "sub-admin");
+    const a = await join(world, "sub-a");
+    await suspendAccount(db, { ...act(admin, a), now: 1 });
+    await suspendAccount(db, { ...act(admin, admin), now: 1 });
+    const stale = { ...role(a, "admin"), now: 1 };
+    await setRole(db, stale);
+    await resumeAccount(db, act(admin, a));
+    await setRole(db, stale);
+    const rows = await sql<{ at: number }>(db, "SELECT at FROM admin_audit");
+    expect(rows).toHaveLength(5);
+    for (const { at } of rows) expect(Math.abs(at - Date.now() / 1000)).toBeLessThan(600);
+    await expect(sql(db, "DELETE FROM admin_audit")).rejects.toThrow(/append_only/);
   });
 
   it("outlive both accounts", async () => {

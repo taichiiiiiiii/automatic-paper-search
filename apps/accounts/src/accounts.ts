@@ -1,7 +1,8 @@
 import { batch, type Db, first, q } from "./db.js";
 import { newAccountNo, newId } from "./ids.js";
 import { moveSubject, type Subject } from "./keyring.js";
-import { monthOf, SETTLED_AT } from "./time.js";
+import { DAY, SESSION_IDLE_DAYS } from "./limits.js";
+import { dayOf, monthOf, SETTLED_AT } from "./time.js";
 
 export type CreateAccountResult =
   | { status: "created"; userId: string; accountNo: string }
@@ -111,7 +112,7 @@ export interface RelinkWindow {
   lostVersions: readonly number[];
 }
 
-const RELINK_MAX = 14 * 86_400;
+const RELINK_MAX = 14 * DAY;
 
 /**
  * Ties a signed-in account to a new hash after the key was lost (design 58
@@ -133,12 +134,14 @@ export async function relinkAccount(
       db,
       `SELECT u.account_no, i.subject_hash, i.user_id
        FROM sessions s JOIN users u ON u.id = s.user_id JOIN identities i ON i.user_id = u.id
-       WHERE s.token_hash = :session AND s.expires_at > :now AND s.created_at < :incident
+       WHERE s.token_hash = :session AND s.expires_at > :now AND s.last_seen_day > :idle
+         AND s.created_at < :incident
          AND u.role <> 'admin' AND i.provider = :provider
          AND i.key_version IN (SELECT value FROM json_each(:lost))`,
       {
         session: input.sessionHash,
         now,
+        idle: dayOf(now - SESSION_IDLE_DAYS * DAY),
         incident: window.incidentAt,
         provider: subject.provider,
         lost: JSON.stringify(window.lostVersions),
@@ -154,8 +157,9 @@ export async function relinkAccount(
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, after, result)
-       SELECT :now, 'self', 'relink', :accountNo, :mark, 'ok'
+       SELECT unixepoch(), 'self', 'relink', :accountNo, :mark, 'ok'
        WHERE ${still}
+         AND :version = (SELECT max(key_version) FROM hash_keys)
          AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = :session AND user_id = :userId)
          AND NOT EXISTS (SELECT 1 FROM users WHERE id = :userId AND role = 'admin')
          AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = :provider AND subject_hash = :to)
@@ -163,8 +167,8 @@ export async function relinkAccount(
            WHERE action = 'relink' AND target = :accountNo AND at >= :opens)
        RETURNING seq`,
       {
-        now,
         mark,
+        version: subject.keyVersion,
         accountNo: old.account_no,
         provider: subject.provider,
         from: old.subject_hash,

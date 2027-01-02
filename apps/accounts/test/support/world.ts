@@ -6,10 +6,10 @@ import {
   type Keyring,
   type NewResult,
   openKeyring,
-  registerHashKey,
   resolveSubject,
   startBuild,
 } from "../../src/index.js";
+import { registerHashKey } from "../../src/operator/hash-keys.js";
 import { freshDb, sql } from "./db.js";
 
 // Made-up values only. Nothing here is anybody's.

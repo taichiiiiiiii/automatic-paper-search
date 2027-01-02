@@ -4,7 +4,8 @@ import { USER_MONTH_MAX } from "./limits.js";
 
 /**
  * Changes an administrator makes to somebody's account (design 58 §10). Each
- * one writes its audit row in the same transaction: no record, no change.
+ * one writes its audit row in the same transaction: no record, no change. The
+ * row's time is the database's own, so a wrong `now` cannot make it deletable.
  * The role is checked inside the statement, not taken from the caller.
  *
  * There is no way to change a role here. That is src/operator/role.ts, which
@@ -31,12 +32,11 @@ async function changeAccount(
   after: Record<string, Value>,
   change: Statement[],
 ): Promise<AdminOutcome> {
-  const { actorId, targetAccountNo: target, now } = action;
+  const { actorId, targetAccountNo: target } = action;
   const reason = action.reason.trim();
   if (!ACCOUNT_NO.test(target)) throw new RangeError("account number");
   if (reason === "" || reason.length > 200) throw new RangeError("a reason is needed (1-200)");
   const audit = {
-    now,
     actorId,
     target,
     name,
@@ -52,7 +52,7 @@ async function changeAccount(
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, reason, before, after, result)
-       SELECT :now, u.account_no, :name, :target, :reason, ${before}, :after, 'ok'
+       SELECT unixepoch(), u.account_no, :name, :target, :reason, ${before}, :after, 'ok'
        FROM users u WHERE u.id = :actorId AND ${ALLOWED}
        RETURNING seq`,
       audit,
@@ -60,7 +60,7 @@ async function changeAccount(
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, reason, after, result)
-       SELECT :now, u.account_no, :name, :target, :reason, :after, 'refused'
+       SELECT unixepoch(), u.account_no, :name, :target, :reason, :after, 'refused'
        FROM users u WHERE u.id = :actorId AND NOT (${ALLOWED})`,
       audit,
     ),

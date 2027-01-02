@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import * as api from "../src/index.js";
 import { ACCOUNTS_ROOT, apiRequire, REPO_ROOT, statementsOf } from "./support/db.js";
 
 /** Nothing that runs in production contains this package (#1195). */
@@ -117,6 +118,14 @@ describe("rules for the code here", () => {
       expect(text, f).not.toMatch(/operator\//);
       expect(text, f).not.toMatch(/\bconsole\./);
       expect(text, f).not.toMatch(/\b(github|publisher)\b/i);
+    }
+  });
+
+  it("the index has no unguarded move of a person and no operator's key command", () => {
+    const names = Object.keys(api);
+    expect(names).toContain("resolveSubject");
+    for (const name of ["moveSubject", "registerHashKey", "retireHashKey"]) {
+      expect(names).not.toContain(name);
     }
   });
 

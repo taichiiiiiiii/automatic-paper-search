@@ -8,16 +8,15 @@ import {
   findSession,
   openKeyring,
   type RelinkWindow,
-  registerHashKey,
   relinkAccount,
   resolveSubject,
-  retireHashKey,
   signOut,
   suspendAccount,
   touchSession,
   useFlow,
 } from "../src/index.js";
-import { sql, useDatabases } from "./support/db.js";
+import { registerHashKey, retireHashKey } from "../src/operator/hash-keys.js";
+import { dump, sql, useDatabases } from "./support/db.js";
 import {
   ask,
   built,
@@ -175,27 +174,28 @@ describe("hash key versions", () => {
   });
 });
 
-describe("relinking after a lost key", () => {
-  async function lost() {
-    const world = await newWorld();
-    const a = await join(world, "sub-a");
-    await built(world.db, a.id, "one", "res-1");
-    await sql(world.db, "INSERT INTO blocks VALUES ('google', ?, 1, 50, NULL, 1)", a.hash);
-    const token = await createSession(world.db, { userId: a.id, now: NOW - 100 });
-    await registerHashKey(world.db, 2, KEY_2, NOW);
-    const ring = await openKeyring(world.db, new Map([[2, KEY_2]]), [1]);
-    const { subject, userId } = await resolveSubject(world.db, ring, "google", "sub-a");
-    expect(userId).toBeNull();
-    const session = await findSession(world.db, token, NOW);
-    const window: RelinkWindow = {
-      incidentAt: NOW - 50,
-      opensAt: NOW - 10,
-      closesAt: NOW + DAY,
-      lostVersions: [1],
-    };
-    return { db: world.db, ring, a, subject, window, sessionHash: session?.sessionHash as string };
-  }
+/** An account whose hash key was lost, and a window to relink it. */
+async function lost() {
+  const world = await newWorld();
+  const a = await join(world, "sub-a");
+  await built(world.db, a.id, "one", "res-1");
+  await sql(world.db, "INSERT INTO blocks VALUES ('google', ?, 1, 50, NULL, 1)", a.hash);
+  const token = await createSession(world.db, { userId: a.id, now: NOW - 100 });
+  await registerHashKey(world.db, 2, KEY_2, NOW);
+  const ring = await openKeyring(world.db, new Map([[2, KEY_2]]), [1]);
+  const { subject, userId } = await resolveSubject(world.db, ring, "google", "sub-a");
+  expect(userId).toBeNull();
+  const session = await findSession(world.db, token, NOW);
+  const window: RelinkWindow = {
+    incidentAt: NOW - 50,
+    opensAt: NOW - 10,
+    closesAt: NOW + DAY,
+    lostVersions: [1],
+  };
+  return { db: world.db, ring, a, subject, window, sessionHash: session?.sessionHash as string };
+}
 
+describe("relinking after a lost key", () => {
   it("moves identity, counts and suspension once, and records it", async () => {
     const { db, ring, a, subject, window, sessionHash } = await lost();
     const input = { sessionHash, subject, window, now: NOW };
@@ -210,6 +210,8 @@ describe("relinking after a lost key", () => {
     expect(await sql(db, "SELECT action, target, result FROM admin_audit")).toEqual([
       { action: "relink", target: a.accountNo, result: "ok" },
     ]);
+    const [audit] = await sql<{ at: number }>(db, "SELECT at FROM admin_audit");
+    expect(audit?.at).toBeGreaterThanOrEqual(NOW);
     const other = (await resolveSubject(db, ring, "google", "sub-z")).subject;
     expect(await relinkAccount(db, { ...input, subject: other })).toBe("refused");
     // Not even if the key were lost again inside the same window.
@@ -240,6 +242,31 @@ describe("relinking after a lost key", () => {
     expect(await sql(db, "SELECT key_version FROM identities WHERE user_id = ?", a.id)).toEqual([
       { key_version: 1 },
     ]);
+  });
+});
+
+describe("relinking, closer", () => {
+  it("is refused for a session that is idle too long to sign in with", async () => {
+    const { db, subject, window, sessionHash } = await lost();
+    const later = NOW + 40 * DAY;
+    const input = {
+      sessionHash,
+      subject,
+      window: { ...window, opensAt: later - DAY, closesAt: later + DAY },
+      now: later,
+    };
+    expect(await relinkAccount(db, input)).toBe("refused");
+    expect(await sql(db, "SELECT key_version FROM identities")).toEqual([{ key_version: 1 }]);
+  });
+
+  it("is refused for a subject hashed with an older key, and moves nothing", async () => {
+    const { db, subject, window, sessionHash } = await lost();
+    const before = await dump(db);
+    const old = { ...subject, keyVersion: 1 };
+    expect(await relinkAccount(db, { sessionHash, subject: old, window, now: NOW })).toBe(
+      "refused",
+    );
+    expect(await dump(db)).toEqual(before);
   });
 });
 

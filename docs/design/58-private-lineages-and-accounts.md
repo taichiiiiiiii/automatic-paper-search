@@ -445,6 +445,7 @@ CREATE TABLE results (                              -- できた家系図の 1 �
   blocks_seen   INTEGER NOT NULL,                   -- 作る時に見た item_blocks の最後の番号
   unowned_since INTEGER DEFAULT (unixepoch())       -- 持ち主が付くまでは「いない」
 ) STRICT;
+CREATE UNIQUE INDEX results_manifest ON results(manifest_key);  -- 2 つの結果が同じファイルを指さない
 CREATE INDEX results_reuse ON results(theme_key, rules_version, built_at);
 CREATE INDEX results_unowned ON results(unowned_since);
 
@@ -500,7 +501,7 @@ CREATE TABLE charges (                              -- 1 件 1 行。退会し�
   state        TEXT NOT NULL CHECK (state IN ('held','spent','refunded','released')),
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の順番から、結果との結びつきが分からないように
 CREATE INDEX charges_month ON charges(provider, subject_hash, month, kind, state);
 
 CREATE TABLE blocks (                               -- 停止と 1 人の上限は、ここが正。退会しても残す
@@ -587,6 +588,11 @@ BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
 CREATE TRIGGER user_ids_fixed BEFORE UPDATE OF id, account_no ON users
 WHEN NEW.id <> OLD.id OR NEW.account_no <> OLD.account_no
 BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
+CREATE TRIGGER user_rowid_fixed BEFORE UPDATE ON users WHEN NEW.rowid <> OLD.rowid
+BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
+-- ログインの方法を、別のアカウントへ付け替えない
+CREATE TRIGGER identity_owner_fixed BEFORE UPDATE OF user_id ON identities WHEN NEW.user_id <> OLD.user_id
+BEGIN SELECT RAISE(ABORT, 'identity_owner_is_fixed'); END;
 
 -- 管理者は停止できない。停止中の人は管理者にできない
 CREATE TRIGGER admin_no_block_new BEFORE INSERT ON blocks WHEN NEW.suspended_at IS NOT NULL AND EXISTS (
@@ -669,6 +675,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
   - 1 回の `batch()` で、(1) その月の held + spent が上限より少ない時だけ `charges` に入れ、(2) その行がある時だけ `requests` に入れる。同時の 2 つ目は `requests_one_open` で全部取り消される。
   - DO の取り置きも同じ番号で行い、繰り返しても 1 回と数える。
   - 戻すのは `held` からだけ、元の月に対して 1 回だけ。掃除は `requests` の有無ではなく、DO の台帳に同じ番号の生成があるかで決める。台帳が読めない時は何もしない。
+  - 確定した行の時刻は、月の初めに丸める。行の番号（rowid）も持たない。秒・日・順番が残ると、退会した人の件数と、ほかの人がまだ持つ結果が結びつくため。
   - 失敗で戻した数は `refunded` を数える。`released` は、始まる前に断られた・取り消した分。
 - **`requests` は作成中だけの表。** できた時は、`results`・`lineages` を書くのと同じ `batch()` で依頼の行を消す。失敗・取り消しの行は、理由を見せるため 24 時間だけ残して消す。件数は `charges` にあるので、消しても変わらない。
 - **停止と 1 人の上限（`blocks`）は、ここを正とする。** アカウントがある間は、停止と 1 人の上限を期限で消さない。12 か月を数えるのは、退会した後だけ（長く停止していた人が、消して作り直すと解けるのを防ぐ）。掃除は、同じ番号の `identities` が無い行だけを対象にする。解除され、上限も既定に戻った行は、すぐ消してよい。
@@ -700,7 +707,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 - **`users` と `lineages` は作り直さない**（欄を足すだけにする）。親の表を捨てると、確認を後回しにする設定でも、子の行まで一緒に消えうる。
 - CI で見ること: 空の DB に全部当たる、1 つ前の版のデータに当たる、当て済みのファイルが変わっていない、`DROP TABLE users`・`DROP TABLE lineages`・`REPLACE` が無い。
 
-**実装の控え（PR 1、#1195。未配備）**: 表は §5.7 の SQL のまま、`apps/accounts/migrations/` に 2 本（最初の表・管理の表）で置いた。読み方が分かれた所でどちらを採ったかは、`apps/accounts/README.md` にある。Worker の骨組み・スイッチ・配備の手順は、まだ作っていない。
+**実装の控え（PR 1、#1195。未配備）**: 表は §5.7 の SQL のまま、`apps/accounts/migrations/` に 2 本（最初の表・管理の表）で置いた。実装のレビューで、§5.7 に 4 つ足した: `charges` の `WITHOUT ROWID`、`results.manifest_key` の一意、`users` の行の番号と `identities` の持ち主を変えさせない trigger。読み方が分かれた所でどちらを採ったかは、`apps/accounts/README.md` にある。Worker の骨組み・スイッチ・配備の手順は、まだ作っていない。
 
 ### 5.9 バックアップ・復元と、退会の関係
 

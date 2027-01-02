@@ -1,4 +1,4 @@
-import { batch, type Db, first, q, rows, type Statement, type Value } from "./db.js";
+import { batch, type Db, q, rows, type Statement, type Value } from "./db.js";
 import { hmacHex } from "./ids.js";
 
 /**
@@ -27,7 +27,8 @@ export interface Keyring {
   keys: ReadonlyMap<number, string>;
 }
 
-const checkValue = (secret: string) => hmacHex(secret, "paperpilot-accounts/hash-key-check");
+/** Not exported from index.ts: only the operator's command registers keys. */
+export const checkValue = (secret: string) => hmacHex(secret, "paperpilot-accounts/hash-key-check");
 
 /**
  * @param secrets key version -> secret.
@@ -58,49 +59,13 @@ export async function openKeyring(
   return { current, keys };
 }
 
-/** Operator only. Versions go up by one; the newest is used for new hashes. */
-export async function registerHashKey(
-  db: Db,
-  version: number,
-  secret: string,
-  now: number,
-): Promise<void> {
-  if (secret.length < 32) throw new HashKeyError("a hash key needs at least 32 characters");
-  const made = await first(
-    q(
-      db,
-      `INSERT INTO hash_keys (key_version, check_value, created_at)
-       SELECT :version, :check, :now
-       WHERE :version = (SELECT COALESCE(max(key_version), 0) + 1 FROM hash_keys)
-       RETURNING key_version`,
-      { version, check: await checkValue(secret), now },
-    ),
-  );
-  if (!made) throw new HashKeyError("the next hash key version is the newest one plus 1");
-}
-
-/** Operator only. Forgets an old version once no row uses it. */
-export async function retireHashKey(db: Db, version: number): Promise<boolean> {
-  const gone = await first(
-    q(
-      db,
-      `DELETE FROM hash_keys
-       WHERE key_version = :version AND key_version < (SELECT max(key_version) FROM hash_keys)
-         AND NOT EXISTS (SELECT 1 FROM identities WHERE key_version = :version)
-         AND NOT EXISTS (SELECT 1 FROM charges WHERE key_version = :version)
-         AND NOT EXISTS (SELECT 1 FROM blocks WHERE key_version = :version)
-       RETURNING key_version`,
-      { version },
-    ),
-  );
-  return gone !== null;
-}
-
 function hashSubject(ring: Keyring, version: number, provider: Provider, sub: string) {
   return hmacHex(ring.keys.get(version) as string, `${ISSUERS[provider]}\n${sub}`);
 }
 
 /**
+ * Not exported from index.ts: it takes raw SQL and checks nothing itself.
+ *
  * Moves everything known about one person from an old hash to a new one.
  * `guard` is an extra condition on every statement. The identity goes last,
  * so a guard may look at it.
