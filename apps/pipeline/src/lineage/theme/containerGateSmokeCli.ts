@@ -49,6 +49,9 @@
  * than the request names (a release to a candidate V, a candidate to a release
  * V): `not_a_candidate`, no verdict, no release.
  *
+ * #1202: `--private` (with `--candidate`) runs the private form on the same
+ * input and prints what it leaves (`PAPERPILOT_PRIVATE_RESULT`).
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -162,6 +165,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         // #1052: the paired path (A's ungated candidate)
         candidate: { type: "boolean" },
         "wrong-kind": { type: "boolean" },
+        // #1202
+        private: { type: "boolean" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -530,6 +535,7 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
       ...(candidate ? { source: "candidate" as const } : {}),
     },
     limits: { verifyPollMs: 1_000, verifyWaitMaxMs: 60_000 },
+    ...(values.private === true ? { privateForm: true as const } : {}),
     resultUrl: SMOKE_RESULT_URL,
     appRoot: getRepoRoot(),
     workParent: tmpdir(),
@@ -556,6 +562,10 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
   );
   // #1044 (prefetch): the order the stub saw (T before the first manifest GET).
   process.stdout.write(`PAPERPILOT_VERIFY_REQUESTS ${JSON.stringify(requests)}\n`);
+  if (r.privateResult !== undefined)
+    process.stdout.write(
+      `PAPERPILOT_PRIVATE_RESULT ${JSON.stringify({ image_commit: r.privateResult.manifest.image_commit, files: Object.keys(r.privateResult.manifest.files), objects: r.privateResult.objects.length, release: r.release !== null })}\n`,
+    );
   if (r.release !== null && r.candidate !== null) {
     const release = r.release;
     const bytes = release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);

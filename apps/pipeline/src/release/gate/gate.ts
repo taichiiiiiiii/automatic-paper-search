@@ -89,6 +89,7 @@ import {
   noSkipGateCommand,
   refreshCommandsFor,
   type SpawnFn,
+  type SpawnResult,
   validateDataOnlyCommandsFor,
 } from "../promoteHooks.js";
 import {
@@ -255,7 +256,17 @@ export interface GateOptions {
    * the caller's (no verdict); nothing has run then.
    */
   execRoot?: (tree: string) => string;
+  /**
+   * #1202 (design 58 §8.2): G8's commands start through this spawner before G6
+   * and run beside it: the same commands on the same tree, in the same order.
+   * For the private form only (containerGate.ts `privateForm`): a publish on
+   * one base with the image's code. Absent = one command after another.
+   */
+  besideSpawn?: BesideSpawnFn;
 }
+
+/** #1202: {@link SpawnFn} that does not block. */
+export type BesideSpawnFn = (argv: Command, options: { cwd: string }) => Promise<SpawnResult>;
 
 export class GateUsageError extends Error {}
 
@@ -827,6 +838,12 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       `base ${base} is not an ancestor of (or equal to) the cursor ${cursor}`,
     );
   }
+  const beside = options.besideSpawn;
+  if (beside !== undefined && (ingest || base !== tip || options.execRoot === undefined)) {
+    throw new GateUsageError(
+      "besideSpawn is for a publish on one base (base = tip) with the image's code only",
+    );
+  }
 
   let asOf: string | null = null;
   let asOfInputs: AsOfInputs | null = null;
@@ -932,6 +949,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
 
   const parent = mkdtempSync(join(options.workDir ?? tmpdir(), "paperpilot-gate."));
   const tree = join(parent, "tree");
+  let g8Beside: Promise<GateFinding[]> | null = null;
   try {
     gitOrThrow(repo, ["worktree", "add", "--detach", tree, tip]);
     // #1027: the image form's code (T as checked out, no candidate yet); default: T itself.
@@ -941,15 +959,18 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     }
     auditedSet = new Set(auditedThemeSlugs(tree));
 
-    const run = (cmd: Command, gate: PublisherGateId): GateFinding | null => {
-      const r =
-        exec === tree
-          ? spawn(cmd, { cwd: tree })
-          : spawn(rerootArgv(cmd, tree, exec), { cwd: exec });
-      return r.exitCode === 0
+    const findingOf = (cmd: Command, gate: PublisherGateId, r: SpawnResult): GateFinding | null =>
+      r.exitCode === 0
         ? null
         : { slug: null, gate, detail: `\`${cmd.join(" ")}\` exited ${r.exitCode}` };
-    };
+    const run = (cmd: Command, gate: PublisherGateId): GateFinding | null =>
+      findingOf(
+        cmd,
+        gate,
+        exec === tree
+          ? spawn(cmd, { cwd: tree })
+          : spawn(rerootArgv(cmd, tree, exec), { cwd: exec }),
+      );
 
     // G5 (build): refresh the aggregates exactly like promote, then stage.
     const refresh = (options.refreshCommands ?? ((t, a) => refreshCommandsFor("themes", t, a)))(
@@ -1103,6 +1124,19 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       ),
     ];
     if (!runAll("G4", [...g4a, ...g4b])) return verdict();
+    if (beside !== undefined) {
+      g8Beside = (async () => {
+        const found: GateFinding[] = [];
+        for (const { pkg, files } of selectGateDataTests(exec)) {
+          const cmd = dataOnlyTestCommand(pkg, files);
+          const f = findingOf(cmd, "G8", await beside(rerootArgv(cmd, tree, exec), { cwd: exec }));
+          if (f) found.push(f);
+        }
+        return found;
+      })();
+      // Awaited below and in `finally`; a G6 / G7 failure must not leave it unhandled.
+      g8Beside.catch(() => {});
+    }
     if (!runAll("G6")) return verdict();
 
     // G7: the overlap rule of promote.ts (a candidate's) and every row of the rebuilt table.
@@ -1123,8 +1157,8 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
 
     // G8 / G9: the published-data half of the test selection, and its no-skip gate.
     const selected = selectGateDataTests(exec);
-    const g8: GateFinding[] = [];
-    for (const { pkg, files } of selected) {
+    const g8: GateFinding[] = g8Beside === null ? [] : await g8Beside;
+    for (const { pkg, files } of g8Beside === null ? selected : []) {
       const f = run(dataOnlyTestCommand(pkg, files), "G8");
       if (f) g8.push(f);
     }
@@ -1181,6 +1215,8 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       removed_by: removedByOf(repo, base, tip, removed),
     };
   } finally {
+    // #1202: never remove the tree under tests that still run.
+    if (g8Beside !== null) await g8Beside.catch(() => {});
     rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     git(repo, ["worktree", "prune"]);
   }

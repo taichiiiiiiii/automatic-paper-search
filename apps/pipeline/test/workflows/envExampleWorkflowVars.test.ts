@@ -44,6 +44,8 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
     "containerGateEnv.ts: verify stdout line prefix grepped by container-image.yml (#1044)",
   PAPERPILOT_VERIFY_REQUESTS:
     "containerGateSmokeCli.ts: the verify smoke's request-order line grepped by container-image.yml (#1044 prefetch)",
+  PAPERPILOT_PRIVATE_RESULT:
+    "containerGateSmokeCli.ts: the private form's smoke line grepped by container-image.yml (#1202)",
   PAPERPILOT_RUN_RELEASE:
     "containerGateSmokeCli.ts: stdout line prefix grepped by container-image.yml (#890)",
   PAPERPILOT_RUN_IMAGE_CODE:

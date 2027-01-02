@@ -84,7 +84,7 @@ import {
   SERVED_MAX_FILE_BYTES,
   servedThemeSlug,
 } from "@paperpilot/core/served-paths";
-import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
+import type { BesideSpawnFn, GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import {
   isDataOnlyTestCommand,
@@ -871,6 +871,48 @@ export function runGroupKilled(
 }
 
 /**
+ * #1202: {@link runGroupKilled} without blocking the wrapper (the private form
+ * runs G6 beside G8): the same supervisor, budget, process group and answers.
+ */
+export function runGroupKilledAsync(
+  bin: string,
+  args: readonly string[],
+  opts: { cwd: string; env: NodeJS.ProcessEnv; deadline: number; nodePath?: string },
+): Promise<{ exitCode: number; timedOut: boolean; error: string | null }> {
+  const ms = remaining(opts.deadline);
+  return new Promise((done) => {
+    const child = spawnChild(
+      opts.nodePath ?? process.execPath,
+      ["-e", GATE_GROUP_SUPERVISOR, "--", String(ms), bin, ...args],
+      { cwd: opts.cwd, stdio: ["ignore", 2, 2, "pipe"], env: opts.env },
+    );
+    let said = "";
+    let late = false;
+    child.stdio[3]?.on("data", (b: Buffer) => {
+      if (said.length < 4096) said += b.toString("utf-8");
+    });
+    const timer = setTimeout(() => {
+      late = true;
+      child.kill("SIGKILL");
+    }, ms + SUPERVISOR_GRACE_MS);
+    let settled = false;
+    const finish = (r: { exitCode: number; timedOut: boolean; error: string | null }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(r);
+    };
+    child.on("error", (e) => finish({ exitCode: 127, timedOut: false, error: e.message }));
+    child.on("close", (code) => {
+      if (late || said === "timeout") finish({ exitCode: 124, timedOut: true, error: null });
+      else if (said.startsWith("error:"))
+        finish({ exitCode: 127, timedOut: false, error: said.slice(6) });
+      else finish({ exitCode: code ?? 1, timedOut: false, error: null });
+    });
+  });
+}
+
+/**
  * #895: the env of a gate command in the Container: promote's child env
  * minus every `PAPERPILOT_*` name. The wrapper's env is a RUN's env
  * (apps/api container-env.ts: the global Pacer URL + token, key
@@ -955,6 +997,55 @@ export function containerGateSpawn(
     }
     return { exitCode: r.exitCode };
   }) as SpawnFn & { timedOut: () => boolean };
+  spawn.timedOut = () => timedOut;
+  return spawn;
+}
+
+/**
+ * #1202: {@link containerGateSpawn} for the private form's commands that run
+ * side by side. Same command mapping, env, workers, process group and budget;
+ * an unknown command is refused the same way.
+ */
+export function containerBesideSpawn(
+  appRoot: string,
+  write: (line: string) => void = (line) => process.stderr.write(line),
+  deadline: number = Date.now() + GATE_RUN_TIMEOUT_MS,
+  vitestWorkers: number | null = gateVitestWorkers(),
+): BesideSpawnFn & { timedOut: () => boolean } {
+  let timedOut = false;
+  const spawn = (async (argv, { cwd }) => {
+    if (timedOut || Date.now() >= deadline) {
+      timedOut = true;
+      write(
+        `container-gate: the gate's budget is spent; not running ${argv.slice(0, 4).join(" ")}\n`,
+      );
+      return { exitCode: 124 };
+    }
+    linkWorkspaceDeps(appRoot, cwd);
+    const m = mapGateCommand(argv, cwd, appRoot);
+    if (m === "skip") return { exitCode: 0 };
+    if (m === null) {
+      write(`container-gate: refusing to run ${argv.slice(0, 4).join(" ")} (not a gate command)\n`);
+      return { exitCode: 127 };
+    }
+    const r = await runGroupKilledAsync(m.bin, m.args, {
+      cwd: m.cwd,
+      env: gateCommandEnvFor(argv, process.env, vitestWorkers),
+      deadline,
+    });
+    if (r.timedOut) {
+      timedOut = true;
+      write(
+        `container-gate: ${argv.slice(0, 4).join(" ")} ran past the gate's budget (process group killed)\n`,
+      );
+      return { exitCode: 124 };
+    }
+    if (r.error !== null) {
+      write(`container-gate: cannot start ${m.bin}: ${r.error}\n`);
+      return { exitCode: 127 };
+    }
+    return { exitCode: r.exitCode };
+  }) as BesideSpawnFn & { timedOut: () => boolean };
   spawn.timedOut = () => timedOut;
   return spawn;
 }
@@ -1129,6 +1220,51 @@ export function buildReleaseBundle(
         tip_as_of: verdict.as_of_inputs.tip_as_of,
       },
       removed: [...verdict.removed],
+    },
+  };
+}
+
+/**
+ * #1202 (design 58 §8.3): what a passing private run leaves: the files of its
+ * one theme. Not a release: another schema, no aggregates, no gated tree, so
+ * `parseReleaseDraft`, the verify source and the Publisher's manifest check
+ * all refuse it. Where it is stored is design 58 row 5c.
+ */
+export const PRIVATE_RESULT_SCHEMA = "paperpilot-private-result-v1";
+export interface PrivateResult {
+  objects: Array<{ sha256: string; bytes: Buffer }>;
+  manifest: {
+    schema: typeof PRIVATE_RESULT_SCHEMA;
+    /** The base of the gate = the commit the image was built from. */
+    image_commit: string;
+    /** Every file of the theme directory → its sha256. */
+    files: Record<string, string>;
+    as_of: string;
+    gates: GateVerdict["gates"];
+  };
+}
+
+/** The private result of a passing verdict on `imageCommit`; `themeDir` = the candidate's directory. */
+export function buildPrivateResult(
+  repo: string,
+  verdict: GateVerdict,
+  imageCommit: string,
+  themeDir: string,
+): PrivateResult {
+  const release = buildReleaseBundle(repo, verdict, imageCommit);
+  const files = Object.fromEntries(
+    Object.entries(release.draft.files).filter(([path]) => path.startsWith(`${themeDir}/`)),
+  );
+  const shas = new Set(Object.values(files));
+  if (shas.size === 0) throw new Error(`the gated tree has no file in ${themeDir}`);
+  return {
+    objects: release.objects.filter((o) => shas.has(o.sha256)),
+    manifest: {
+      schema: PRIVATE_RESULT_SCHEMA,
+      image_commit: imageCommit,
+      files,
+      as_of: release.draft.as_of,
+      gates: verdict.gates,
     },
   };
 }
@@ -1314,6 +1450,21 @@ async function execRootFor(
     return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`), imageCode ?? undefined);
   }
   throw new GateInputError("usage", "the gate's code form is neither tree nor image");
+}
+
+/**
+ * #1202 (design 58 §8.2, D-58-7): the private form gates on the commit the
+ * image was built from and on no other (`code_drift`, no verdict). An image
+ * that does not know its commit (`unknown`) has no private form.
+ */
+async function assertImageBase(appRoot: string, tip: string): Promise<void> {
+  const { readImageCode } = await import("./containerGateCode.js");
+  const { record } = readImageCode(appRoot);
+  if (!SHA1_RE.test(record.revision) || record.revision !== tip)
+    throw new GateInputError(
+      "code_drift",
+      `the private form's base must be the image's commit ${record.revision}, not ${tip}`,
+    );
 }
 
 /** #1027: the image form's refusal (containerGateCode.ts GateCodeError), or null. */
@@ -2361,6 +2512,11 @@ async function verifyGet(
  */
 export const VERIFY_POLL_MS = 5_000;
 /**
+ * #1202 (design 58 §8.4 S1): the private form's poll interval. Its wrapper does
+ * not follow the Worker's `retry-after` of a 202 (that is {@link VERIFY_POLL_MS}).
+ */
+export const VERIFY_PRIVATE_POLL_MS = 1_000;
+/**
  * #1044 (prefetch): the wrapper's own bound on the wait (apps/api
  * run-verify-wait.ts VERIFY_WAIT_MAX_MS, pinned equal by a test). The DO ends
  * the wait first (A's ceiling + 5 min); this only stops a wrapper whose DO
@@ -2435,6 +2591,8 @@ export async function waitVerifySource(opts: {
   fetchImpl: typeof fetch;
   max: number;
   pollMs?: number;
+  /** #1202: poll every `pollMs` whatever `retry-after` a 202 names (the private form). */
+  fixedPoll?: boolean;
   maxWaitMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -2464,7 +2622,7 @@ export async function waitVerifySource(opts: {
         wait_ms: now() - started,
       };
     const pause =
-      got.status === 202 && got.retryAfterMs !== null
+      got.status === 202 && got.retryAfterMs !== null && opts.fixedPoll !== true
         ? Math.min(30_000, Math.max(1_000, got.retryAfterMs))
         : pollMs;
     await sleep(Math.max(0, Math.min(pause, deadline - now())));
@@ -2494,6 +2652,19 @@ export interface ContainerVerifyGateOptions {
   log?: (line: string) => void;
   /** #1044 (prefetch): tests (default: setTimeout). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * #1202 (design 58 §8.2): the PRIVATE form. Every check of the public form
+   * runs (G1-G10, all of G8's files). What differs:
+   *  - T must be the commit the image was built from, whatever develop is now;
+   *  - the source must be A's ungated candidate;
+   *  - the wait polls every second and G8 runs beside G6;
+   *  - a pass gives a {@link PrivateResult} and never a `release`.
+   * It has NO entry: no start body, env name or Worker call maps to it and the
+   * run wrapper never passes it (`privateGate1202.test.ts`).
+   */
+  privateForm?: true;
+  /** #1202 (tests): {@link containerBesideSpawn} for the private form. */
+  besideSpawn?: BesideSpawnFn & { timedOut?: () => boolean };
 }
 
 /**
@@ -2517,7 +2688,10 @@ export interface ContainerVerifyGateOptions {
 export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): Promise<{
   verdict: GateVerdict | null;
   summary: GateVerdictSummary;
+  /** Always null for the private form. */
   release: ReleaseBundle | null;
+  /** #1202: only for a passing private run. */
+  privateResult?: PrivateResult;
   candidate: ReplayCandidate | null;
   eventTime: string | null;
   stages_ms?: GateStages;
@@ -2558,12 +2732,17 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
   };
   const req = opts.request;
   if (opts.code !== "image") return fail("usage", "a verify run gates with the image's code only");
+  const isPrivate = opts.privateForm === true;
+  if (isPrivate && req.source !== "candidate")
+    return fail("usage", "the private form gates an ungated candidate only");
   if (opts.resultUrl === null) return fail("verify_source_failed", "no run-result host");
   const resultUrl = opts.resultUrl;
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-verify-"));
     const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
+    // #1202: the private form's base is the image's own commit, before anything is fetched.
+    if (isPrivate) await assertImageBase(opts.appRoot, req.tip);
     // 1. The source release (pinned by the DO; the Worker checks its sha256).
     // #1044 (prefetch): T first (2. below), then the wait for the source.
     const readSource = async (): Promise<VerifySource> => {
@@ -2574,6 +2753,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
           url,
           fetchImpl,
           max: VERIFY_MANIFEST_MAX_BYTES,
+          ...(isPrivate ? { pollMs: VERIFY_PRIVATE_POLL_MS, fixedPoll: true } : {}),
           ...(opts.limits?.verifyPollMs !== undefined ? { pollMs: opts.limits.verifyPollMs } : {}),
           ...(opts.limits?.verifyWaitMaxMs !== undefined
             ? { maxWaitMs: opts.limits.verifyWaitMaxMs }
@@ -2709,14 +2889,12 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     );
     // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
     const workers = gateVitestWorkers();
-    const spawn =
-      opts.spawn ??
-      containerGateSpawn(
-        opts.appRoot,
-        undefined,
-        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
-        workers,
-      );
+    const gateDeadline = Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS);
+    const spawn = opts.spawn ?? containerGateSpawn(opts.appRoot, undefined, gateDeadline, workers);
+    // #1202: the private form runs G8 beside G6.
+    const besideSpawn = isPrivate
+      ? (opts.besideSpawn ?? containerBesideSpawn(opts.appRoot, undefined, gateDeadline, workers))
+      : undefined;
     // #895: everything is fetched; lock the egress before the gate runs.
     if (opts.lockEgress !== null) {
       let locked = false;
@@ -2743,14 +2921,25 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       log: (line) => log(`${line}\n`),
       onStage,
       ...(execRoot !== undefined ? { execRoot } : {}),
+      ...(besideSpawn !== undefined ? { besideSpawn } : {}),
     });
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
+      return fail("timed_out", "a gate command ran past the gate's budget");
+    }
+    if (besideSpawn?.timedOut?.() === true) {
       return fail("timed_out", "a gate command ran past the gate's budget");
     }
     phases.gate_ms = now() - gateStarted;
     const reported: GateVerdict = { ...verdict, tip: req.tip, base: req.tip };
     let release: ReleaseBundle | null = null;
-    if (reported.verdict === "pass") {
+    let privateResult: PrivateResult | null = null;
+    if (reported.verdict === "pass" && isPrivate) {
+      try {
+        privateResult = buildPrivateResult(repo, reported, req.tip, candidate.allowed[0]!);
+      } catch (e) {
+        log(`container-gate: no private result: ${(e as Error).message}\n`);
+      }
+    } else if (reported.verdict === "pass") {
       try {
         release = buildReleaseBundle(repo, reported, req.tip);
         log(
@@ -2764,6 +2953,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       verdict: reported,
       summary: gateVerdictSummary(reported, now() - started, null, phases, SEQUENTIAL_RUN),
       release,
+      ...(privateResult !== null ? { privateResult } : {}),
       candidate,
       eventTime,
       stages_ms: stages,
