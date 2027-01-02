@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 確かめの記録の書き損ねだけで、Cloudflare の経路を止めない（Refs #1162・#1151・#1152）
+
+- V の記録（run の目録・`gate.json`）が無いだけのときは遮断器を開かず、その依頼だけを GitHub に渡す。運用者への知らせは 1 件出る。記録どうしの食い違いでは今までどおりすぐ開く。
+- 待たせた依頼と練習の確かめも、記録が遅れて着く場合は 60 秒おきに 4 回まで見直す。
+- 総説 2 本が同じ一覧を持つとき、読み取り中の OpenAlex の要求をもう一度送らない。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る。
+
 ### Fixed — 何年も後に再掲された同じ論文が、家系図に 2 つ載る（Refs #1081）
 
 - Generative Adversarial Networks に、2014 年の NeurIPS / arXiv 版と 2020 年の CACM の再掲が別々に載っていた。題名が完全に同じで、著者全員（2 人以上）が姓名で一致し、arXiv id が片方だけ、出版社の DOI が多くて 1 つのときだけ、年が離れていても 1 つにまとめる（`reprint-all-authors-v1`）。短い題名（3 語・20 文字未満）は対象外。
