@@ -61,6 +61,8 @@ export function rejectionText(
       return "今は新しい家系図を作れません。直しています。作った家系図は、これまでどおり見られます。あなたの件数は減っていません。";
     case "suspended":
       return "このアカウントでは、新しい家系図を作れません。作ったものを見ることと、アカウントを消すことはできます。";
+    case "open_request":
+      return "今、1 件作っています。できあがってから、次を作れます。";
     case "invalid_theme":
       return "テーマ名は、英字・数字・空白・_・- で、2〜80 文字にしてください。";
   }
@@ -88,7 +90,7 @@ export const QUEUE_TEXT = "ほかの家系図を作っています。終わり�
 export const KEEPS_GOING_TEXT = "このページを閉じても、作成は続きます。";
 
 export const FAILURE_REASON: Record<FailureReason, string> = {
-  too_few_papers: "論文が足りない",
+  too_few_papers: "論文が十分に見つかりませんでした。もう少し広いテーマ名でお試しください。",
   busy: "混み合っている",
   check_failed: "検査に通らなかった",
 };
@@ -98,6 +100,25 @@ export const failureText = (counted: boolean) =>
 
 export const NETWORK_TEXT =
   "読み込めませんでした。時間をおいてお試しください。家系図は消えていません。";
+/** An action whose answer never came: it may or may not have happened. */
+export const ACTION_TEXT =
+  "完了したか確かめられませんでした。画面を読み込み直して、結果を確かめてください。";
+export const LOGIN_NETWORK_TEXT =
+  "通信できませんでした。電波の状態を確かめて、もう一度お試しください。";
+export const CONTACT_LABEL = "問い合わせ（GitHub のアカウントが必要です）";
+export const USUAL_TIME_TEXT = "ふつうは 4〜6 分ほどでできあがります。";
 export const EXPIRED_TEXT = "ログインの期限が切れました。もう一度ログインしてください。";
-export const NOT_FOUND_TEXT = "見つかりません。消されたか、リンクが違います。";
+export const NOT_FOUND_TEXT =
+  "この家系図は見つかりません。すでに消したか、リンクが正しくない可能性があります。";
 export const LOADING_TEXT = "読み込んでいます…";
+
+const USUAL_MAX_MINUTES = 6;
+
+/** A rough time left, counted down from the top of the usual range. Never
+ * negative, never more than the range, and null when the start is unknown. */
+export function estimateText(startedAt: string, now: number = Date.now()): string | null {
+  const started = Date.parse(startedAt);
+  if (Number.isNaN(started)) return null;
+  const left = USUAL_MAX_MINUTES - Math.max(0, now - started) / 60_000;
+  return left > 0 ? `あと約 ${Math.ceil(left)} 分（目安）` : "もう少しかかっています。";
+}

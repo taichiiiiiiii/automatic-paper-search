@@ -1,5 +1,6 @@
 // #1196: the account screens must not be part of the published site.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +52,17 @@ describe("account screens stay out of the published site", () => {
         "PAPERPILOT_ACCOUNT_SCREENS",
       );
     }
+  });
+
+  it("fail a flag-off build that produced one of them", async () => {
+    const { assertNoAccountRoutes } = await import("../../scripts/account-guard");
+    const dir = mkdtempSync(join(tmpdir(), "account-guard-"));
+    expect(() => assertNoAccountRoutes(dir, undefined)).not.toThrow();
+    mkdirSync(join(dir, "my"));
+    expect(() => assertNoAccountRoutes(dir, undefined)).toThrow(/: my$/);
+    expect(() => assertNoAccountRoutes(dir, "true")).toThrow();
+    expect(() => assertNoAccountRoutes(dir, "1")).not.toThrow();
+    rmSync(dir, { recursive: true });
   });
 
   // tests.yml builds the site (flag off) before the tests run.

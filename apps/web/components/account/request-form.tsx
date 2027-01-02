@@ -1,26 +1,25 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import {
-  EXPIRED_TEXT,
-  NETWORK_TEXT,
-  rejectionText,
-  resetJa,
-  THEME_RE,
-} from "../../lib/account/text";
-import { AccountError, type Quota, type RequestResult } from "../../lib/account/types";
+import { rejectionText, resetJa, THEME_RE } from "../../lib/account/text";
+import type { Account, AccountError, Quota, RequestResult } from "../../lib/account/types";
 import styles from "./account.module.css";
-import { saveDraft, takeDraft, useAccount } from "./context";
-import { href } from "./ui";
+import { errorKind, saveDraft, takeDraft, useAccount } from "./context";
+import { ActionError, href } from "./ui";
 
-type Answer = RequestResult | { kind: "network" } | { kind: "session_expired" };
+type Answer = RequestResult | { kind: AccountError["kind"] };
 
 export function RequestForm({
+  account,
   quota,
+  expired,
   onChanged,
   onClose,
 }: {
+  account: Account;
   quota: Quota;
+  /** A poll found the session ended while the form is open. */
+  expired: boolean;
   onChanged: () => void;
   onClose: () => void;
 }) {
@@ -30,13 +29,22 @@ export function RequestForm({
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    const draft = takeDraft();
+    const draft = takeDraft(account.accountNumber);
     if (draft) setTheme(draft);
     input.current?.focus();
-  }, []);
+    // A theme brought back is selected, ready to be replaced by a broader one.
+    if (draft) window.setTimeout(() => input.current?.select(), 0);
+  }, [account.accountNumber]);
+  useEffect(() => {
+    if (expired && theme) saveDraft(theme, account.accountNumber);
+  }, [expired, theme, account.accountNumber]);
+  const usedUp = quota.remaining === 0;
+  const closed = usedUp || quota.held >= quota.holdLimit;
+  const limitAnswered = answer?.kind === "rejected" && answer.reason === "user_limit";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (closed || busy) return;
     const value = theme.trim();
     if (!THEME_RE.test(value)) {
       setAnswer({ kind: "rejected", reason: "invalid_theme" });
@@ -52,10 +60,12 @@ export function RequestForm({
         return;
       }
       setAnswer(result);
-      if (result.kind === "reused") onChanged();
+      if (result.kind === "reused" || result.kind === "rejected") onChanged();
     } catch (e) {
-      const kind = e instanceof AccountError ? e.kind : "network";
-      if (kind === "session_expired") saveDraft(value);
+      const kind = errorKind(e);
+      if (kind === "session_expired") saveDraft(value, account.accountNumber);
+      // The request may have arrived all the same.
+      else onChanged();
       setAnswer({ kind });
     } finally {
       setBusy(false);
@@ -68,12 +78,15 @@ export function RequestForm({
       <h2 id="request-title" className={styles.subTitle}>
         新しく作る
       </h2>
-      <p data-quota>
-        今月はあと {quota.remaining} 件作れます（1 人 {quota.limit} 件まで）。次に増えるのは{" "}
-        {resetJa(quota.resetsAt)}です。
-      </p>
-      {quota.remaining === 0 && (
-        <p className={styles.warn}>{rejectionText("user_limit", quota.resetsAt, quota.limit)}</p>
+      {!usedUp ? (
+        <p data-quota>
+          今月はあと {quota.remaining} 件作れます（1 人 {quota.limit} 件まで）。次に増えるのは{" "}
+          {resetJa(quota.resetsAt)}です。
+        </p>
+      ) : (
+        !limitAnswered && (
+          <p className={styles.warn}>{rejectionText("user_limit", quota.resetsAt, quota.limit)}</p>
+        )
       )}
       <form onSubmit={submit} noValidate>
         <div className={styles.field}>
@@ -98,7 +111,7 @@ export function RequestForm({
           分ほどかかります。ほかの方の作成や拡張を待つ時間は含みません。個人名などは入力しないでください。
         </p>
         <div className={styles.actions}>
-          <button type="submit" className={styles.primary} disabled={busy}>
+          <button type="submit" className={styles.primary} disabled={busy || closed}>
             作る
           </button>
           <button type="button" className={styles.secondary} onClick={onClose}>
@@ -168,18 +181,8 @@ function AnswerBody({ answer, limit }: { answer: Answer; limit: number }) {
         </>
       );
     case "session_expired":
-      return (
-        <>
-          <p className={styles.error}>{EXPIRED_TEXT}</p>
-          <div className={styles.actions}>
-            <a className={styles.primary} href={href("/login/")}>
-              ログイン
-            </a>
-          </div>
-        </>
-      );
     case "network":
-      return <p className={styles.error}>{NETWORK_TEXT}</p>;
+      return <ActionError kind={answer.kind} />;
     default:
       return null;
   }

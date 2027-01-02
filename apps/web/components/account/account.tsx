@@ -1,11 +1,11 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
-import { DEFAULT_NAME, monthJa, NAME_MAX, NETWORK_TEXT, resetJa } from "../../lib/account/text";
-import type { Account, Overview } from "../../lib/account/types";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { DEFAULT_NAME, monthJa, NAME_MAX, resetJa } from "../../lib/account/text";
+import type { Account, AccountError, Overview } from "../../lib/account/types";
 import styles from "./account.module.css";
-import { flash, useAccount, useLoad } from "./context";
-import { Dialog, LoadError, Loading, SignedIn, SignInNeeded, saveFile } from "./ui";
+import { errorKind, flash, useAccount, useLoad } from "./context";
+import { ActionError, Dialog, LoadError, Loading, SignedIn, SignInNeeded, saveFile } from "./ui";
 
 export function AccountScreen() {
   return <SignedIn>{(account) => <AccountPage initial={account} />}</SignedIn>;
@@ -26,25 +26,47 @@ function AccountPage({ initial }: { initial: Account }) {
 }
 
 function Loaded({ initial, overview }: { initial: Account; overview: Overview }) {
-  const { client, navigate } = useAccount();
+  const { client, navigate, endSession } = useAccount();
   const [account, setAccount] = useState(initial);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initial.displayName);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReactNode>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [step, setStep] = useState<null | "ask" | "final">(null);
   const { quota, lineages } = overview;
 
-  /** One action; a failure is said, never swallowed. */
-  async function run(action: () => Promise<void>) {
-    setError("");
+  const say = (text: string) =>
+    setError(
+      <p className={styles.error} role="alert">
+        {text}
+      </p>,
+    );
+  /** One action at a time; a failure is said, never swallowed. */
+  async function run(
+    action: () => Promise<void>,
+    onError: (kind: AccountError["kind"]) => void = (kind) => setError(<ActionError kind={kind} />),
+  ) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError(null);
     setMessage("");
     try {
       await action();
-    } catch {
-      setError(NETWORK_TEXT);
+    } catch (e) {
+      onError(errorKind(e));
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   }
+  const signedOut = (notice: "signed_out" | "account_deleted") => {
+    endSession();
+    flash(notice);
+    navigate("/login/");
+  };
 
   const rename = (event: FormEvent) => {
     event.preventDefault();
@@ -57,11 +79,17 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
     });
   };
   const logoutAll = () =>
-    run(async () => {
-      await client.logoutAll();
-      flash("signed_out");
-      navigate("/login/");
-    });
+    run(
+      async () => {
+        await client.logoutAll();
+        signedOut("signed_out");
+      },
+      (kind) => {
+        // An ended session is already signed out.
+        if (kind === "session_expired") signedOut("signed_out");
+        else setError(<ActionError kind={kind} />);
+      },
+    );
   const exportData = () =>
     run(async () => {
       const file = await client.exportData();
@@ -74,7 +102,7 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
       if (result === "ok") setStep("final");
       else {
         setStep(null);
-        setError(
+        say(
           result === "cancelled"
             ? "ログインをやめました。"
             : "ログインを確かめられませんでした。もう一度お試しください。",
@@ -83,29 +111,25 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
     });
   const destroy = () =>
     run(async () => {
-      if ((await client.deleteAccount()) === "deleted") {
-        flash("account_deleted");
-        navigate("/login/");
-      } else setStep(null);
+      if ((await client.deleteAccount()) === "deleted") signedOut("account_deleted");
+      else {
+        setStep(null);
+        say("管理者のアカウントは、ここからは消せません。");
+      }
     });
   const close = () => {
     setStep(null);
-    setError("");
+    setError(null);
+    setMessage("");
   };
-  /** Said inside an open dialog too: the page behind it is inert. */
-  const failure = error && (
-    <p className={styles.error} role="alert">
-      {error}
-    </p>
-  );
 
   return (
     <>
       <h1 className={styles.title}>アカウント</h1>
-      <p className={message ? styles.flash : "visually-hidden"} role="status">
-        {message}
+      <p className={message && !step ? styles.flash : "visually-hidden"} role="status">
+        {step ? "" : message}
       </p>
-      {step === null && failure}
+      {step === null && error}
       <section className={styles.section} aria-labelledby="account-name">
         <h2 id="account-name">表示名</h2>
         <div>
@@ -185,10 +209,10 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
         </p>
       </section>
       <div className={styles.actions}>
-        <button type="button" className={styles.secondary} onClick={logoutAll}>
-          ほかの端末も全部ログアウト
+        <button type="button" className={styles.secondary} onClick={logoutAll} disabled={busy}>
+          この端末も含めて、全部の端末でログアウト
         </button>
-        <button type="button" className={styles.secondary} onClick={exportData}>
+        <button type="button" className={styles.secondary} onClick={exportData} disabled={busy}>
           自分のデータを書き出す
         </button>
       </div>
@@ -216,15 +240,17 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
           <p>
             同じテーマをほかの方も使っている場合、だれの物かという結びつきだけを消し、家系図そのものは残ります。
           </p>
-          {failure}
+          {error}
+          {/* The page behind a modal is inert: say it in here. */}
+          <p role="status">{message}</p>
           <div className={styles.dialogActions}>
             <button type="button" className={styles.secondary} onClick={close} data-initial>
               やめる
             </button>
-            <button type="button" className={styles.secondary} onClick={exportData}>
+            <button type="button" className={styles.secondary} onClick={exportData} disabled={busy}>
               先にデータを書き出す
             </button>
-            <button type="button" className={styles.primary} onClick={confirm}>
+            <button type="button" className={styles.primary} onClick={confirm} disabled={busy}>
               Google で確かめて進む
             </button>
           </div>
@@ -235,12 +261,12 @@ function Loaded({ initial, overview }: { initial: Account; overview: Overview })
           <p>
             次のボタンを押すと、アカウントが消えます。<strong>元に戻せません。</strong>
           </p>
-          {failure}
+          {error}
           <div className={styles.dialogActions}>
             <button type="button" className={styles.secondary} onClick={close} data-initial>
               やめる
             </button>
-            <button type="button" className={styles.primary} onClick={destroy}>
+            <button type="button" className={styles.primary} onClick={destroy} disabled={busy}>
               アカウントを消す
             </button>
           </div>

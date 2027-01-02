@@ -41,6 +41,11 @@ export const SCENARIOS = [
   "login-cancelled",
   "login-failed",
   "cookie-blocked",
+  /** Every action fails, as a lost connection or an ended session would. */
+  "action-failed",
+  "action-expired",
+  /** The first read works and the later ones fail. */
+  "poll-failed",
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -77,17 +82,32 @@ function initial(scenario: Scenario): State {
     id: "s-nas",
     theme: "Neural Architecture Search",
     createdAt: "2027-02-03T03:00:00Z",
-    status: { kind: "ready", paperCount: 84 },
+    status: { kind: "ready", paperCount: 7 },
   };
   const second: LineageSummary = {
     id: "s-speech",
     theme: "Speech Enhancement",
     createdAt: "2027-02-10T02:58:00Z",
-    status: { kind: "building", stage: scenario === "queued" ? "queued" : "check" },
+    status: {
+      kind: "building",
+      stage: scenario === "queued" ? "queued" : "check",
+      startedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    },
   };
   let lineages = [ready, second];
-  if (scenario === "default" || scenario === "admin" || scenario === "user-limit") {
-    second.status = { kind: "ready", paperCount: 27 };
+  const finished = [
+    "default",
+    "admin",
+    "user-limit",
+    "global-limit",
+    "daily-limit",
+    "cost-limit",
+    "unverifiable",
+    "action-failed",
+    "action-expired",
+  ];
+  if (finished.includes(scenario)) {
+    second.status = { kind: "ready", paperCount: 7 };
   }
   if (scenario === "failed" || scenario === "failed-counted") {
     second.status = {
@@ -144,6 +164,17 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
     online();
     if (s.session !== "signed_in") throw new AccountError("session_expired");
   };
+  let reads = 0;
+  const read = () => {
+    signedIn();
+    reads += 1;
+    if (s.scenario === "poll-failed" && reads > 1) throw new AccountError("network");
+  };
+  const act = () => {
+    signedIn();
+    if (s.scenario === "action-failed") throw new AccountError("network");
+    if (s.scenario === "action-expired") throw new AccountError("session_expired");
+  };
   const quota = () => ({
     used: s.used,
     limit: LIMIT,
@@ -195,6 +226,7 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
     },
     async logout() {
       online();
+      if (s.scenario.startsWith("action-")) act();
       s.session = "signed_out";
       save();
     },
@@ -202,11 +234,11 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
       await client.logout();
     },
     async overview() {
-      signedIn();
+      read();
       return { quota: quota(), block: block(), lineages: s.lineages.map((l) => ({ ...l })) };
     },
     async requestLineage(input) {
-      signedIn();
+      act();
       const theme = input.trim().replace(/\s+/g, " ");
       const key = theme.toLowerCase();
       if (!THEME_RE.test(theme)) return { kind: "rejected", reason: "invalid_theme" };
@@ -226,7 +258,7 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
       };
       // A reusable result costs nothing, so it passes every limit (§7.2).
       if (key === "graph transformers") {
-        add({ kind: "ready", paperCount: 31 });
+        add({ kind: "ready", paperCount: 7 });
         return { kind: "reused", id };
       }
       const limits: Partial<Record<Scenario, Rejection>> = {
@@ -241,12 +273,15 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
           limit === "daily_limit" ? DAY_RESET : limit === "unverifiable" ? undefined : MONTH_RESET;
         return { kind: "rejected", reason: limit, resetsAt };
       }
+      if (s.lineages.some((l) => l.status.kind === "building")) {
+        return { kind: "rejected", reason: "open_request" };
+      }
       s.used += 1;
-      add({ kind: "building", stage: "accepted" });
+      add({ kind: "building", stage: "accepted", startedAt: new Date().toISOString() });
       return { kind: "created", id };
     },
     async lineage(id) {
-      signedIn();
+      read();
       const found = s.lineages.find((l) => l.id === id);
       if (!found) return { status: { kind: "not_found" } };
       return {
@@ -255,7 +290,7 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
       };
     },
     async cancelRequest(id) {
-      signedIn();
+      act();
       const found = s.lineages.find((l) => l.id === id);
       if (found?.status.kind !== "building") return;
       // Only a build that has not started gives the count back (§7.2).
@@ -264,18 +299,18 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
       save();
     },
     async deleteLineage(id) {
-      signedIn();
+      act();
       s.lineages = s.lineages.filter((l) => l.id !== id);
       save();
     },
     async rename(displayName) {
-      signedIn();
+      act();
       s.displayName = displayName.trim() || DEFAULT_NAME;
       save();
       return account();
     },
     async exportData() {
-      signedIn();
+      act();
       return {
         filename: "paperpilot-my-data.json",
         json: JSON.stringify(
@@ -286,11 +321,11 @@ export function createFakeClient(options: { scenario?: Scenario; store?: Store }
       };
     },
     async reauthenticate() {
-      signedIn();
+      act();
       return "ok";
     },
     async deleteAccount() {
-      signedIn();
+      act();
       if (s.scenario === "admin") return "admin_refused";
       s.session = "signed_out";
       s.deleted = true;

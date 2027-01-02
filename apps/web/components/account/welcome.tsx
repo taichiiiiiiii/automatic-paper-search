@@ -1,14 +1,14 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { DEFAULT_NAME, NAME_MAX, NETWORK_TEXT } from "../../lib/account/text";
+import { DEFAULT_NAME, LOGIN_NETWORK_TEXT, NAME_MAX } from "../../lib/account/text";
 import styles from "./account.module.css";
-import { flash, useAccount } from "./context";
+import { errorKind, flash, useAccount } from "./context";
 import { PrivacyText } from "./privacy";
 import { href, LoadError, Loading } from "./ui";
 
 export function WelcomeScreen() {
-  const { client, navigate, session, reload } = useAccount();
+  const { client, navigate, session, reload, endSession } = useAccount();
   const [name, setName] = useState(DEFAULT_NAME);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<"consent" | "network" | null>(null);
@@ -63,8 +63,9 @@ export function WelcomeScreen() {
       }
       flash("signed_in");
       navigate("/my/");
-    } catch {
-      setError("network");
+    } catch (e) {
+      if (errorKind(e) === "session_expired") setExpired(true);
+      else setError("network");
     } finally {
       setBusy(false);
     }
@@ -72,6 +73,7 @@ export function WelcomeScreen() {
 
   async function cancel() {
     await client.cancelWelcome().catch(() => {});
+    endSession();
     navigate("/login/");
   }
 
@@ -93,12 +95,18 @@ export function WelcomeScreen() {
         </p>
       </div>
       <ul>
-        <li>作った家系図は、ほかの利用者には見えません。</li>
+        <li>あなたが作った家系図は、ほかの利用者には見えません。</li>
         <li>
-          保存するもの: Google
-          の番号を元に戻せない形にしたもの、表示名、作った家系図、作成件数の記録。利用を止めた場合は、その記録。
+          保存するもの:
+          <ul>
+            <li>Google から受け取る利用者の番号（元に戻せない形に変えます）</li>
+            <li>画面に出す表示名</li>
+            <li>あなたが作った家系図</li>
+            <li>何件作ったかの記録</li>
+            <li>このアカウントの利用を止めることになった場合は、その記録</li>
+          </ul>
         </li>
-        <li>保存しないもの: メールアドレス、Google の名前と写真、パスワード。</li>
+        <li>保存しないもの: メールアドレス、Google に登録した名前と写真、パスワード</li>
       </ul>
       <PrivacyText />
       <label className={styles.check}>
@@ -114,7 +122,7 @@ export function WelcomeScreen() {
       </label>
       {error && (
         <p id="welcome-error" className={styles.error} role="alert">
-          {error === "consent" ? "同意の欄に印を付けてください。" : NETWORK_TEXT}
+          {error === "consent" ? "同意の欄に印を付けてください。" : LOGIN_NETWORK_TEXT}
         </p>
       )}
       <div className={styles.actions}>

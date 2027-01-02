@@ -3,36 +3,41 @@
 /** 自分の家系図: the list, the request form and what to show without one. */
 import { useEffect, useRef, useState } from "react";
 import {
+  CONTACT_LABEL,
   dateJa,
   FAILURE_REASON,
   failureText,
   rejectionText,
   STAGE_ROW,
 } from "../../lib/account/text";
-import type { LineageSummary, Overview } from "../../lib/account/types";
+import type { Account, LineageSummary, Overview } from "../../lib/account/types";
 import { PRIVATE_REPORT_URL } from "../../lib/site-links";
 import styles from "./account.module.css";
 import { ConfirmRemoval, type Removal } from "./confirm";
 import { NOTICE_TEXT, saveDraft, takeDraft, useAccount, useLoad } from "./context";
 import { RequestForm } from "./request-form";
-import { href, LoadError, Loading, SignedIn, SignInNeeded } from "./ui";
+import { href, LoadError, Loading, SignedIn, SignInNeeded, StaleLine } from "./ui";
 
 export const MY_POLL_MS = 5_000;
 
 export function MyScreen() {
-  return <SignedIn>{() => <MyList />}</SignedIn>;
+  return <SignedIn>{(account) => <MyList account={account} />}</SignedIn>;
 }
 
-function MyList() {
+function MyList({ account }: { account: Account }) {
   const { client } = useAccount();
-  const { state, refresh, retry } = useLoad(() => client.overview(), client);
+  const { state, settled, refresh, retry } = useLoad(() => client.overview(), client);
   const building =
     state.phase === "ready" && state.data.lineages.some((l) => l.status.kind === "building");
+  const ended = state.phase === "ready" && state.stale === "session_expired";
+  // The next read is timed from the end of the last one, so a slow answer is
+  // never thrown away by the following poll.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settled restarts the timer.
   useEffect(() => {
-    if (!building) return;
-    const timer = window.setInterval(refresh, MY_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [building, refresh]);
+    if (!building || ended) return;
+    const timer = window.setTimeout(refresh, MY_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [building, ended, settled, refresh]);
 
   if (state.phase === "loading") return <Loading />;
   if (state.phase === "error") {
@@ -42,10 +47,25 @@ function MyList() {
       <LoadError onRetry={retry} />
     );
   }
-  return <Loaded data={state.data} refresh={refresh} />;
+  return (
+    <>
+      <StaleLine kind={state.stale} />
+      <Loaded account={account} data={state.data} refresh={refresh} expired={ended} />
+    </>
+  );
 }
 
-function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
+function Loaded({
+  account,
+  data,
+  refresh,
+  expired,
+}: {
+  account: Account;
+  data: Overview;
+  refresh: () => void;
+  expired: boolean;
+}) {
   const { quota, block, lineages } = data;
   const [formOpen, setFormOpen] = useState(false);
   const [removal, setRemoval] = useState<Removal | null>(null);
@@ -62,12 +82,25 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
   }, [removal]);
   // A theme kept over a sign-in or a retry opens the form again.
   useEffect(() => {
-    const draft = takeDraft();
+    const draft = takeDraft(account.accountNumber);
     if (draft) {
-      saveDraft(draft);
+      saveDraft(draft, account.accountNumber);
       setFormOpen(true);
     }
-  }, []);
+  }, [account.accountNumber]);
+  const full = quota.held >= quota.holdLimit;
+  const usedUp = quota.remaining === 0;
+  const create = (
+    <button
+      ref={opener}
+      type="button"
+      className={styles.primary}
+      disabled={full}
+      onClick={() => setFormOpen(true)}
+    >
+      新しく作る
+    </button>
+  );
 
   const closeForm = () => {
     setFormOpen(false);
@@ -80,38 +113,40 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
         <h1 className={styles.title} ref={heading} tabIndex={-1}>
           自分の家系図
         </h1>
-        {!block && <p className={styles.muted}>今月はあと {quota.remaining} 件作れます</p>}
+        {!block && !formOpen && !usedUp && (
+          <p className={styles.muted}>今月はあと {quota.remaining} 件作れます</p>
+        )}
       </div>
+      {full && (
+        <p className={styles.warn}>
+          持てる家系図は {quota.holdLimit} 件までです。新しく作るには、不要なものを消してください。
+        </p>
+      )}
       {block ? (
         <div className={styles.warn} data-block={block}>
           <p>{rejectionText(block, undefined, quota.limit)}</p>
           {block === "suspended" && (
             <a className={styles.secondary} href={PRIVATE_REPORT_URL} rel="noopener">
-              問い合わせ
+              {CONTACT_LABEL}
             </a>
           )}
         </div>
       ) : formOpen ? (
-        <RequestForm quota={quota} onChanged={refresh} onClose={closeForm} />
+        <RequestForm
+          account={account}
+          quota={quota}
+          expired={expired}
+          onChanged={refresh}
+          onClose={closeForm}
+        />
       ) : (
         <>
-          {quota.remaining === 0 && (
+          {usedUp && (
             <p className={styles.warn}>
               {rejectionText("user_limit", quota.resetsAt, quota.limit)}
             </p>
           )}
-          {lineages.length > 0 && (
-            <div className={styles.actions}>
-              <button
-                ref={opener}
-                type="button"
-                className={styles.primary}
-                onClick={() => setFormOpen(true)}
-              >
-                新しく作る
-              </button>
-            </div>
-          )}
+          {lineages.length > 0 && <div className={styles.actions}>{create}</div>}
         </>
       )}
       <p className={message ? styles.flash : "visually-hidden"} role="status">
@@ -127,16 +162,7 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
               アカウントでログインしているかもしれません。
             </p>
             <div className={styles.actions}>
-              {!block && !formOpen && (
-                <button
-                  ref={opener}
-                  type="button"
-                  className={styles.primary}
-                  onClick={() => setFormOpen(true)}
-                >
-                  新しく作る
-                </button>
-              )}
+              {!block && !formOpen && create}
               <a className={styles.secondary} href={href("/themes/")}>
                 見本を見る
               </a>
@@ -170,6 +196,7 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
         <ConfirmRemoval
           removal={removal}
           onClose={() => setRemoval(null)}
+          onFailed={refresh}
           onDone={() => {
             setMessage(
               NOTICE_TEXT[removal.kind === "delete" ? "lineage_deleted" : "request_cancelled"],
@@ -179,11 +206,6 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
             refresh();
           }}
         />
-      )}
-      {quota.held >= quota.holdLimit && (
-        <p className={styles.warn}>
-          持てる家系図は {quota.holdLimit} 件までです。新しく作るには、不要なものを消してください。
-        </p>
       )}
     </>
   );
@@ -225,7 +247,9 @@ function Row({ lineage, onAsk }: { lineage: LineageSummary; onAsk: (r: Removal) 
         {theme}
       </th>
       <td data-label="作った日">{dateJa(lineage.createdAt)} 作成</td>
-      <td data-label="論文の数">{status.kind === "ready" ? `${status.paperCount} 論文` : "—"}</td>
+      <td data-label="論文の数" data-none={status.kind !== "ready" || undefined}>
+        {status.kind === "ready" ? `${status.paperCount} 論文` : "—"}
+      </td>
       <td data-label="状態">
         {statusText(lineage)}
         {status.kind === "failed" && (

@@ -15,8 +15,8 @@ import { WelcomeScreen } from "../../components/account/welcome";
 import { LineageTree } from "../../components/themes/LineageTree";
 import { createFakeClient, type Scenario } from "../../lib/account/fake";
 import { sampleArtifact } from "../../lib/account/sample-artifact";
-import { dailyResetJa, rejectionText, resetJa } from "../../lib/account/text";
-import type { AccountClient } from "../../lib/account/types";
+import { dailyResetJa, estimateText, rejectionText, resetJa } from "../../lib/account/text";
+import { type AccountClient, AccountError } from "../../lib/account/types";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("") }));
 
@@ -24,10 +24,20 @@ const navigate = vi.fn();
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/my/");
+  for (const method of ["pushState", "replaceState"] as const) {
+    const real = window.history[method].bind(window.history);
+    vi.spyOn(window.history, method).mockImplementation((state, unused, url) => {
+      if (url) addresses.push(String(url));
+      real(state, unused, url);
+    });
+  }
   localStorage.setItem("pp.theme.onboarded", "1");
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  addresses.length = 0;
   navigate.mockReset();
   localStorage.clear();
   sessionStorage.clear();
@@ -47,19 +57,49 @@ const text = () => document.body.textContent ?? "";
 const says = (part: string) => waitFor(() => expect(text()).toContain(part));
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
-/** No link on a private screen opens a public Issue, and no link that leaves
- * the site carries a theme name. */
-function expectNoLeak(...themes: string[]) {
+/** Known leak, left open on #1196 (L2): the reused viewer writes the search
+ * text and the selected paper ids into the address bar. Only these query
+ * parameters are let through; removing them needs a change to LineageTree. */
+const VIEWER_URL_PARAMS = ["q", "focus", "to"];
+/** The fake's own storage stands in for the server. */
+const SERVER_KEY = "pp-account-sample";
+
+const addresses: string[] = [];
+
+/** No link on a private screen opens a public Issue, and the theme name is in
+ * no external link, address, history entry, title or browser storage.
+ * `draft`: the one place a theme is kept on purpose (to type it again). */
+function expectNoLeak(themes: string[], { draft = false } = {}) {
   // The whole name, whatever joins its words (the repository's own URL
   // contains 「search」).
   const plainWords = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ");
   const words = themes.map(plainWords);
+  const clean = (where: string, value: string) => {
+    let plain = value.replace(/\+/g, " ");
+    try {
+      plain = decodeURIComponent(plain);
+    } catch {
+      /* not a URL: check it as it is */
+    }
+    for (const word of words) expect(plainWords(plain), where).not.toContain(word);
+  };
   for (const a of document.querySelectorAll("a[href]")) {
     const url = a.getAttribute("href") ?? "";
     expect(url).not.toMatch(/\/issues/);
-    if (!/^[a-z]+:\/\//i.test(url)) continue;
-    const plain = plainWords(decodeURIComponent(url.replace(/\+/g, " ")));
-    for (const word of words) expect(plain).not.toContain(word);
+    if (/^[a-z]+:\/\//i.test(url)) clean("link", url);
+  }
+  for (const address of [window.location.href, ...addresses]) {
+    const url = new URL(address, window.location.href);
+    for (const name of VIEWER_URL_PARAMS) url.searchParams.delete(name);
+    clean("address", url.href);
+  }
+  clean("history.state", JSON.stringify(window.history.state) ?? "");
+  clean("title", document.title);
+  for (const store of [localStorage, sessionStorage]) {
+    for (const key of Object.keys(store)) {
+      if (key === SERVER_KEY || (draft && key === "pp-account-draft")) continue;
+      clean(`storage ${key}`, `${key} ${store.getItem(key)}`);
+    }
   }
 }
 const THEMES = ["Neural Architecture Search", "Speech Enhancement"];
@@ -74,19 +114,22 @@ describe("sign-in and welcome", () => {
     expect(text()).toContain("テーマ名を OpenAlex・Semantic Scholar・arXiv などに送ります。");
     fireEvent.click(button("Google で続ける"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/welcome/"));
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it.each<[Scenario, string]>([
     ["login-cancelled", "ログインをやめました。"],
     ["login-failed", "ログインを確かめられませんでした。もう一度お試しください。"],
-    ["cookie-blocked", "ログインには cookie が要ります。ブラウザの設定を確かめてください。"],
+    [
+      "cookie-blocked",
+      "ログインには cookie（ブラウザに保存する小さな記録）が必要です。ブラウザの設定で許可してから、もう一度お試しください。",
+    ],
   ])("%s", async (scenario, message) => {
     show(<LoginScreen />, scenario);
     await says("Google で続ける");
     fireEvent.click(button("Google で続ける"));
     expect((await screen.findByRole("alert")).textContent).toBe(message);
-    expect(button("Google で続ける（もう一度）")).toBeTruthy();
+    expect(button("Google で続ける")).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -98,7 +141,17 @@ describe("sign-in and welcome", () => {
     const name = screen.getByLabelText("表示名") as HTMLInputElement;
     expect(name.value).toBe("利用者");
     expect(name.maxLength).toBe(20);
-    expect(text()).toContain("保存しないもの: メールアドレス、Google の名前と写真、パスワード。");
+    for (const fact of [
+      "ほかの利用者には見えません。",
+      "Google から受け取る利用者の番号（元に戻せない形に変えます）",
+      "表示名",
+      "作った家系図",
+      "何件作ったかの記録",
+      "利用を止めることになった場合は、その記録",
+      "保存しないもの: メールアドレス、Google に登録した名前と写真、パスワード",
+    ]) {
+      expect(text()).toContain(fact);
+    }
     fireEvent.click(button("アカウントを作る"));
     expect(screen.getByRole("alert").textContent).toBe("同意の欄に印を付けてください。");
     expect(create).not.toHaveBeenCalled();
@@ -126,7 +179,7 @@ describe("signed-out and error states", () => {
     show(node, "signed-out");
     await says("この画面を見るには、ログインが必要です。");
     expect(text()).not.toContain("Neural Architecture Search");
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it.each(Object.entries(screens))("%s says the session ended", async (_, node) => {
@@ -165,12 +218,12 @@ describe("my lineages", () => {
     show(<MyScreen />);
     await says("今月はあと 2 件作れます");
     expect(text()).toContain("2027/2/3 作成");
-    expect(text()).toContain("84 論文");
+    expect(text()).toContain("7 論文");
     expect(text()).toContain("できました");
     const link = screen.getByRole("link", { name: "「Neural Architecture Search」を見る" });
     expect(link.getAttribute("href")).toBe("/my/lineage/?id=s-nas");
     expect(screen.getAllByRole("row")).toHaveLength(3);
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it("says how to start when there is none", async () => {
@@ -184,13 +237,16 @@ describe("my lineages", () => {
   it.each<[Scenario, string]>([
     ["building", "作成中（検査しています）"],
     ["queued", "順番待ちです"],
-    ["failed", "家系図を作れませんでした。今月の件数には数えていません。理由: 論文が足りない"],
+    [
+      "failed",
+      "家系図を作れませんでした。今月の件数には数えていません。理由: 論文が十分に見つかりませんでした。もう少し広いテーマ名でお試しください。",
+    ],
     ["failed-counted", "家系図を作れませんでした。今月の件数に数えました。"],
     ["rights", "表示を止めています"],
   ])("shows the %s row", async (scenario, message) => {
     show(<MyScreen />, scenario);
     await says(message);
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it("asks before deleting, with 「やめる」 focused, and can be dismissed", async () => {
@@ -235,7 +291,7 @@ describe("my lineages", () => {
     await says(message);
     expect(screen.queryByRole("button", { name: "新しく作る" })).toBeNull();
     expect(text()).toContain("Neural Architecture Search");
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 });
 
@@ -268,7 +324,6 @@ describe("request", () => {
   });
 
   it.each<[Scenario, string]>([
-    ["user-limit", "今月の 3 件を使い切りました。3月1日 午前9時（日本時間）からまた作れます。"],
     [
       "global-limit",
       "今月は、全員分の受付がいっぱいになりました。3月1日 午前9時（日本時間）に再開します。",
@@ -288,7 +343,7 @@ describe("request", () => {
     expect((screen.getByLabelText("テーマ名") as HTMLInputElement).value).toBe("Graph Rewiring");
     expect(text()).not.toContain("費用");
     expect(screen.getByRole("link", { name: "見本を見る" })).toBeTruthy();
-    expectNoLeak(...THEMES, "Graph Rewiring");
+    expectNoLeak([...THEMES, "Graph Rewiring"]);
   });
 
   it.each([
@@ -300,8 +355,8 @@ describe("request", () => {
       "/my/lineage/?id=s-new-1",
     ],
   ])("%s costs nothing", async (theme, message, to) => {
-    // Even at the reader's own limit (§7.2).
-    await ask("user-limit", theme);
+    // Even when the service's limit is reached (§7.2).
+    await ask("global-limit", theme);
     await says(message);
     expect(document.querySelector(`[data-answer] a[href="${to}"]`)).not.toBeNull();
   });
@@ -309,13 +364,13 @@ describe("request", () => {
   it("keeps the typed theme when the session ended, and never puts it in a URL", async () => {
     const client = createFakeClient();
     vi.spyOn(client, "requestLineage").mockImplementation(async () => {
-      const { AccountError } = await import("../../lib/account/types");
       throw new AccountError("session_expired");
     });
     await ask("default", "Graph Rewiring", client);
     await says("ログインの期限が切れました。");
     expect((screen.getByLabelText("テーマ名") as HTMLInputElement).value).toBe("Graph Rewiring");
-    expect(sessionStorage.getItem("pp-account-draft")).toBe("Graph Rewiring");
+    expect(sessionStorage.getItem("pp-account-draft")).toContain("Graph Rewiring");
+    expectNoLeak(["Graph Rewiring"], { draft: true });
     for (const a of document.querySelectorAll("a")) {
       expect(a.getAttribute("href")).not.toContain("Graph");
     }
@@ -330,6 +385,336 @@ describe("request", () => {
   });
 });
 
+describe("per-person limit", () => {
+  const LIMIT = "今月の 3 件を使い切りました。";
+  const count = () => text().split(LIMIT).length - 1;
+
+  it("says it once and disables 作る", async () => {
+    show(<MyScreen />, "user-limit");
+    await says(LIMIT);
+    expect(count()).toBe(1);
+    expect(text()).not.toContain("今月はあと");
+    fireEvent.click(button("新しく作る"));
+    expect(count()).toBe(1);
+    expect((button("作る") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says it once when the server is the first to know", async () => {
+    const client = createFakeClient();
+    vi.spyOn(client, "requestLineage").mockImplementation(async () => {
+      const used = await createFakeClient({ scenario: "user-limit" }).overview();
+      vi.spyOn(client, "overview").mockResolvedValue(used);
+      return { kind: "rejected", reason: "user_limit", resetsAt: used.quota.resetsAt };
+    });
+    await ask("default", "Graph Rewiring", client);
+    await waitFor(() => expect((button("作る") as HTMLButtonElement).disabled).toBe(true));
+    expect(count()).toBe(1);
+  });
+
+  it("refuses a second build while one runs", async () => {
+    await ask("building", "Graph Rewiring");
+    await says("今、1 件作っています。できあがってから、次を作れます。");
+  });
+
+  it("stops at 50 held, above the list", async () => {
+    const client = createFakeClient();
+    const data = await client.overview();
+    vi.spyOn(client, "overview").mockResolvedValue({
+      ...data,
+      quota: { ...data.quota, held: 50 },
+    });
+    show(<MyScreen />, client);
+    await says("持てる家系図は 50 件までです。");
+    expect((button("新しく作る") as HTMLButtonElement).disabled).toBe(true);
+    expect(text().indexOf("50 件までです")).toBeLessThan(text().indexOf("Speech Enhancement"));
+  });
+});
+
+const ACTION = "完了したか確かめられませんでした。画面を読み込み直して、結果を確かめてください。";
+const EXPIRED = "ログインの期限が切れました。もう一度ログインしてください。";
+
+describe.each(["network", "session_expired"] as const)("an action failing with %s", (kind) => {
+  const fail = async () => {
+    throw new AccountError(kind);
+  };
+  const check = async () => {
+    await says(kind === "network" ? ACTION : EXPIRED);
+    expect(text()).not.toContain("家系図は消えていません");
+    expect(screen.queryByRole("link", { name: "ログイン", hidden: true }) !== null).toBe(
+      kind === "session_expired",
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  };
+  const client = (method: keyof AccountClient, scenario: Scenario = "default") => {
+    const made = createFakeClient({ scenario });
+    vi.spyOn(made, method).mockImplementation(fail as never);
+    return made;
+  };
+
+  it("delete, then reads the list again", async () => {
+    const made = client("deleteLineage");
+    const read = vi.spyOn(made, "overview");
+    show(<MyScreen />, made);
+    await says("Speech Enhancement");
+    fireEvent.click(screen.getAllByRole("button", { name: /Speech Enhancement」を消す/ })[0]!);
+    const before = read.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "消す" }));
+    await check();
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(before));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("cancel", async () => {
+    show(<MyScreen />, client("cancelRequest", "building"));
+    await says("Speech Enhancement");
+    fireEvent.click(screen.getAllByRole("button", { name: /を取り消す$/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "取り消す" }));
+    await check();
+  });
+
+  it("request, keeping the typed theme", async () => {
+    await ask("default", "Graph Rewiring", client("requestLineage"));
+    await check();
+    expect((screen.getByLabelText("テーマ名") as HTMLInputElement).value).toBe("Graph Rewiring");
+  });
+
+  it("rename", async () => {
+    show(<AccountScreen />, client("rename"));
+    await says("アカウント番号");
+    fireEvent.click(button("変更"));
+    fireEvent.click(button("保存"));
+    await check();
+  });
+
+  it("export", async () => {
+    show(<AccountScreen />, client("exportData"));
+    await says("アカウント番号");
+    fireEvent.click(button("自分のデータを書き出す"));
+    await check();
+  });
+
+  it.each(["reauthenticate", "deleteAccount"] as const)("%s", async (method) => {
+    show(<AccountScreen />, client(method));
+    await says("アカウント番号");
+    fireEvent.click(button("アカウントを消す…"));
+    fireEvent.click(button("Google で確かめて進む"));
+    if (method === "deleteAccount") {
+      await says("Google で確かめました");
+      fireEvent.click(screen.getByRole("button", { name: "アカウントを消す" }));
+    }
+    await check();
+  });
+
+  it.each(["logout", "logoutAll"] as const)("%s", async (method) => {
+    const made = client(method);
+    show(method === "logout" ? <AccountBar /> : <AccountScreen />, made);
+    if (method === "logout") {
+      fireEvent.click(await screen.findByRole("button", { name: "利用者" }));
+      fireEvent.click(button("ログアウト"));
+    } else {
+      await says("アカウント番号");
+      fireEvent.click(button("この端末も含めて、全部の端末でログアウト"));
+    }
+    if (kind === "network") {
+      await says(method === "logout" ? "ログアウトできませんでした。" : ACTION);
+      expect(navigate).not.toHaveBeenCalled();
+    } else {
+      // An ended session is signed out already.
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/login/"));
+    }
+  });
+
+  it.each(["login", "createAccount"] as const)("%s", async (method) => {
+    show(
+      method === "login" ? <LoginScreen /> : <WelcomeScreen />,
+      client(method, method === "login" ? "signed-out" : "welcome"),
+    );
+    await says(method === "login" ? "Google で続ける" : "アカウントを作ります");
+    if (method === "createAccount") fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(button(method === "login" ? "Google で続ける" : "アカウントを作る"));
+    await says(
+      method === "createAccount" && kind === "session_expired"
+        ? "ログインを確かめられませんでした。"
+        : "通信できませんでした。電波の状態を確かめて、もう一度お試しください。",
+    );
+    expect(text()).not.toContain("家系図は消えていません");
+  });
+});
+
+describe("a failed poll", () => {
+  const READ = "読み込めませんでした。時間をおいてお試しください。家系図は消えていません。";
+  const tick = () => act(() => vi.advanceTimersByTimeAsync(5_000));
+
+  it("keeps the list and the typed theme, and recovers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = createFakeClient({ scenario: "building" });
+    const good = await client.overview();
+    const read = vi.spyOn(client, "overview").mockResolvedValue(good);
+    show(<MyScreen />, client);
+    await says("Speech Enhancement");
+    fireEvent.click(button("新しく作る"));
+    fireEvent.change(screen.getByLabelText("テーマ名"), { target: { value: "Graph Rew" } });
+    read.mockRejectedValueOnce(new AccountError("network"));
+    await tick();
+    await says(READ);
+    expect(text()).toContain("Speech Enhancement");
+    await tick();
+    await waitFor(() => expect(text()).not.toContain(READ));
+    expect((screen.getByLabelText("テーマ名") as HTMLInputElement).value).toBe("Graph Rew");
+  });
+
+  it("keeps the waiting screen and goes on polling", async () => {
+    window.history.replaceState(null, "", "/my/lineage/?id=s-speech");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = createFakeClient({ scenario: "building" });
+    const good = await client.lineage("s-speech");
+    const read = vi.spyOn(client, "lineage").mockResolvedValue(good);
+    show(<LineageScreen />, client);
+    await says("このページを閉じても、作成は続きます。");
+    read.mockRejectedValueOnce(new AccountError("network"));
+    await tick();
+    await says(READ);
+    expect(document.querySelector('[aria-current="step"]')).not.toBeNull();
+    const calls = read.mock.calls.length;
+    await tick();
+    expect(read.mock.calls.length).toBeGreaterThan(calls);
+    await waitFor(() => expect(text()).not.toContain(READ));
+    read.mockRejectedValue(new AccountError("session_expired"));
+    await tick();
+    await says(EXPIRED);
+    expect(screen.getByRole("link", { name: "ログイン" })).toBeTruthy();
+  });
+
+  it("does not start a poll before the last one answered", async () => {
+    window.history.replaceState(null, "", "/my/lineage/?id=s-speech");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = createFakeClient({ scenario: "building" });
+    const good = await client.lineage("s-speech");
+    const read = vi.spyOn(client, "lineage").mockResolvedValue(good);
+    show(<LineageScreen />, client);
+    await says("作成は続きます。");
+    let answer: (v: typeof good) => void = () => {};
+    read.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const calls = read.mock.calls.length;
+    await tick();
+    await tick();
+    await tick();
+    expect(read.mock.calls.length).toBe(calls + 1);
+    await act(async () => answer(good));
+  });
+});
+
+describe("the estimate while waiting", () => {
+  const now = Date.parse("2027-02-10T03:00:00Z");
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+
+  it.each<[number, string]>([
+    [-3, "あと約 6 分（目安）"],
+    [0, "あと約 6 分（目安）"],
+    [4, "あと約 2 分（目安）"],
+    [5.9, "あと約 1 分（目安）"],
+    [6, "もう少しかかっています。"],
+    [90, "もう少しかかっています。"],
+  ])("after %s minutes", (minutes, expected) => {
+    expect(estimateText(ago(minutes), now)).toBe(expected);
+  });
+
+  it("says nothing without a start time", () => {
+    expect(estimateText("", now)).toBeNull();
+  });
+
+  it.each<[Scenario, boolean]>([
+    ["building", true],
+    ["queued", false],
+  ])("%s", async (scenario, shown) => {
+    window.history.replaceState(null, "", "/my/lineage/?id=s-speech");
+    show(<LineageScreen />, scenario);
+    await says("ふつうは 4〜6 分ほどでできあがります。");
+    expect(document.querySelector("[data-estimate]") !== null).toBe(shown);
+    if (shown) expect(text()).toContain("あと約 2 分（目安）");
+  });
+});
+
+describe("what stays after signing out", () => {
+  it("drops the draft on sign-out", async () => {
+    sessionStorage.setItem("pp-account-draft", "x");
+    show(<AccountBar />);
+    fireEvent.click(await screen.findByRole("button", { name: "利用者" }));
+    fireEvent.click(button("ログアウト"));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sessionStorage.getItem("pp-account-draft")).toBeNull();
+  });
+
+  it("never gives one account's draft to another", async () => {
+    sessionStorage.setItem(
+      "pp-account-draft",
+      JSON.stringify({ accountNumber: "SOMEONE", theme: "Secret Topic" }),
+    );
+    show(<MyScreen />);
+    await says("Speech Enhancement");
+    expect(screen.queryByLabelText("テーマ名")).toBeNull();
+    expect(sessionStorage.getItem("pp-account-draft")).toBeNull();
+  });
+
+  it("hides the page while it sits in the back/forward cache", async () => {
+    show(<MyScreen />);
+    await says("Speech Enhancement");
+    const wrapper = () => document.querySelector<HTMLElement>("body > div > div");
+    const shell = wrapper();
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    });
+    expect(shell?.style.visibility).toBe("hidden");
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    });
+    await says("Speech Enhancement");
+    expect(wrapper()?.style.visibility).toBe("");
+  });
+
+  it("clears the other tabs", async () => {
+    const client = show(<MyScreen />);
+    await says("Speech Enhancement");
+    await client.logout();
+    const other = new BroadcastChannel("pp-account");
+    other.postMessage("signed_out");
+    await says("この画面を見るには、ログインが必要です。");
+    expect(text()).not.toContain("Speech Enhancement");
+    other.close();
+  });
+});
+
+describe("account actions run once", () => {
+  it("ignores a double tap and shows the export inside the dialog", async () => {
+    const client = createFakeClient();
+    const send = vi.spyOn(client, "exportData");
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    show(<AccountScreen />, client);
+    await says("アカウント番号");
+    fireEvent.click(button("アカウントを消す…"));
+    const first = button("先にデータを書き出す");
+    fireEvent.click(first);
+    fireEvent.click(first);
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").textContent).toContain("データを書き出しました。"),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why an administrator was refused", async () => {
+    const client = createFakeClient();
+    vi.spyOn(client, "deleteAccount").mockResolvedValue("admin_refused");
+    show(<AccountScreen />, client);
+    await says("アカウント番号");
+    fireEvent.click(button("アカウントを消す…"));
+    fireEvent.click(button("Google で確かめて進む"));
+    await says("Google で確かめました");
+    fireEvent.click(screen.getByRole("button", { name: "アカウントを消す" }));
+    await says("管理者のアカウントは、ここからは消せません。");
+  });
+});
+
 describe("one lineage", () => {
   const at = (id: string) => window.history.replaceState(null, "", `/my/lineage/?id=${id}`);
 
@@ -341,7 +726,7 @@ describe("one lineage", () => {
     await says("このページを閉じても、作成は続きます。");
     expect(document.querySelector('[aria-current="step"]')?.textContent).toContain("自動検査");
     expect(text()).toContain("あなただけに表示しています");
-    const done = await createFakeClient().lineage("s-speech");
+    const done = await createFakeClient({ scenario: "default" }).lineage("s-speech");
     vi.spyOn(client, "lineage").mockResolvedValue(done);
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     await says("完成しました");
@@ -353,31 +738,31 @@ describe("one lineage", () => {
     show(<LineageScreen />, "queued");
     await says("ほかの家系図を作っています。終わりしだい始めます。");
     expect(button("取り消す")).toBeTruthy();
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it("asks again without putting the theme in a URL", async () => {
     at("s-speech");
     show(<LineageScreen />, "failed");
-    await says("理由: 論文が足りない");
-    fireEvent.click(button("もう一度頼む"));
+    await says("理由: 論文が十分に見つかりませんでした。もう少し広いテーマ名でお試しください。");
+    fireEvent.click(button("もう一度作る"));
     expect(navigate).toHaveBeenCalledWith("/my/");
-    expect(sessionStorage.getItem("pp-account-draft")).toBe("Speech Enhancement");
-    expectNoLeak(...THEMES);
+    expect(sessionStorage.getItem("pp-account-draft")).toContain("Speech Enhancement");
+    expectNoLeak(THEMES, { draft: true });
   });
 
   it("shows a rights stop with a private contact", async () => {
     at("s-speech");
     show(<LineageScreen />, "rights");
     await says("権利者からの依頼により、表示を止めています。");
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it("does not tell a missing id from another person's", async () => {
     at("someone-else");
     show(<LineageScreen />);
-    await says("見つかりません。消されたか、リンクが違います。");
-    expectNoLeak(...THEMES);
+    await says("この家系図は見つかりません。すでに消したか、リンクが正しくない可能性があります。");
+    expectNoLeak(THEMES);
   });
 
   it("deletes from the lineage and goes back to the list", async () => {
@@ -411,9 +796,26 @@ describe("the reused viewer", () => {
     openEvidence();
     await waitFor(() => expect(screen.getByTestId("edge-evidence-panel")).toBeTruthy());
     await waitFor(() => expect(searches()).toHaveLength(0));
+    // The titles stay, as text without a link.
+    expect(document.querySelectorAll("[data-private-viewer] a:not([href])").length).toBeGreaterThan(
+      0,
+    );
     expect(document.querySelector("[data-report-edge]")).toBeNull();
     expect(text()).not.toContain("誤りを報告");
-    expectNoLeak(theme);
+    expectNoLeak([theme]);
+  });
+});
+
+describe("L2, known and still open (#1196)", () => {
+  it("the viewer puts the search text into the address", async () => {
+    render(<PrivateViewer artifact={sampleArtifact("Speech Enhancement")} />);
+    const search = document.querySelector<HTMLInputElement>(
+      '[data-private-viewer] input[type="search"], [data-private-viewer] input[type="text"]',
+    );
+    if (!search) throw new Error("no search field in the viewer");
+    fireEvent.change(search, { target: { value: "Speech" } });
+    // When this fails, the leak is fixed: drop VIEWER_URL_PARAMS too.
+    await waitFor(() => expect(window.location.search).toContain("q=Speech"));
   });
 });
 
@@ -440,7 +842,7 @@ describe("account and sign-out", () => {
     await says("データを書き出しました。");
     expect(create).toHaveBeenCalled();
     vi.restoreAllMocks();
-    expectNoLeak(...THEMES);
+    expectNoLeak(THEMES);
   });
 
   it("deletes the account in two steps", async () => {

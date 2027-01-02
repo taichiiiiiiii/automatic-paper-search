@@ -4,11 +4,11 @@
  * inside it: the header is shared with the published pages. */
 import { useEffect, useRef, useState } from "react";
 import styles from "./account.module.css";
-import { flash, useAccount } from "./context";
+import { errorKind, flash, useAccount } from "./context";
 import { href } from "./ui";
 
 export function AccountBar() {
-  const { client, navigate, session } = useAccount();
+  const { client, navigate, session, endSession } = useAccount();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -21,7 +21,10 @@ export function AccountBar() {
       toggle.current?.focus();
     };
     const onDown = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as HTMLElement;
+      if (!root.current?.contains(target) || target.classList.contains(styles.backdrop ?? "")) {
+        setOpen(false);
+      }
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
@@ -35,10 +38,14 @@ export function AccountBar() {
     setOpen(false);
     try {
       await client.logout();
-    } catch {
-      setFailed(true);
-      return;
+    } catch (e) {
+      // An ended session is already signed out.
+      if (errorKind(e) !== "session_expired") {
+        setFailed(true);
+        return;
+      }
     }
+    endSession();
     flash("signed_out");
     navigate("/login/");
   }
@@ -64,6 +71,7 @@ export function AccountBar() {
             </svg>
             <span className={styles.menuName}>{account.displayName}</span>
           </button>
+          {open && <div className={styles.backdrop} aria-hidden="true" />}
           {open && (
             <ul id="account-menu" className={styles.menu}>
               <li>

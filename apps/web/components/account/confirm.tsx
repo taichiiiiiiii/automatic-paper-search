@@ -2,11 +2,10 @@
 
 /** 「消す」 and 「取り消す」 of one lineage, asked first. */
 import { useState } from "react";
-import { NETWORK_TEXT } from "../../lib/account/text";
-import type { LineageSummary } from "../../lib/account/types";
+import type { AccountError, LineageSummary } from "../../lib/account/types";
 import styles from "./account.module.css";
-import { useAccount } from "./context";
-import { Dialog } from "./ui";
+import { errorKind, useAccount } from "./context";
+import { ActionError, Dialog } from "./ui";
 
 export type Removal = { kind: "delete" | "cancel"; lineage: LineageSummary };
 
@@ -14,13 +13,16 @@ export function ConfirmRemoval({
   removal,
   onClose,
   onDone,
+  onFailed,
 }: {
   removal: Removal;
   onClose: () => void;
   onDone: () => void;
+  /** It may have happened all the same: read the state again. */
+  onFailed: () => void;
 }) {
   const { client } = useAccount();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<AccountError["kind"] | null>(null);
   const [busy, setBusy] = useState(false);
   const { kind, lineage } = removal;
   const started =
@@ -30,14 +32,15 @@ export function ConfirmRemoval({
 
   async function run() {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       if (kind === "delete") await client.deleteLineage(lineage.id);
       else await client.cancelRequest(lineage.id);
       onDone();
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setFailed(errorKind(e));
       setBusy(false);
+      onFailed();
     }
   }
 
@@ -57,11 +60,7 @@ export function ConfirmRemoval({
             ? "作成は始まっているので、今月の件数は戻りません。"
             : "まだ始まっていないので、今月の件数は戻ります。"}
       </p>
-      {failed && (
-        <p className={styles.error} role="alert">
-          {NETWORK_TEXT}
-        </p>
-      )}
+      {failed && <ActionError kind={failed} />}
       <div className={styles.dialogActions}>
         <button type="button" className={styles.secondary} onClick={onClose} data-initial>
           やめる

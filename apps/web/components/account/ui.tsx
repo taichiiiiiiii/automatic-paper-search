@@ -2,8 +2,8 @@
 
 /** Small parts shared by the account screens. */
 import { type ReactNode, useEffect, useRef } from "react";
-import { EXPIRED_TEXT, LOADING_TEXT, NETWORK_TEXT } from "../../lib/account/text";
-import type { Account } from "../../lib/account/types";
+import { ACTION_TEXT, EXPIRED_TEXT, LOADING_TEXT, NETWORK_TEXT } from "../../lib/account/text";
+import type { Account, AccountError } from "../../lib/account/types";
 import { BASE_PATH } from "../../lib/config";
 import styles from "./account.module.css";
 import { useAccount } from "./context";
@@ -23,6 +23,7 @@ export function Loading() {
 export function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className={styles.card} role="alert">
+      <h1 className={styles.title}>表示できません</h1>
       <p>{NETWORK_TEXT}</p>
       <div className={styles.actions}>
         <button type="button" className={styles.primary} onClick={onRetry}>
@@ -32,6 +33,28 @@ export function LoadError({ onRetry }: { onRetry: () => void }) {
     </div>
   );
 }
+
+function Failure({ kind, text }: { kind: AccountError["kind"]; text: string }) {
+  return (
+    <div className={styles.error} role="alert">
+      <p>{kind === "session_expired" ? EXPIRED_TEXT : text}</p>
+      {kind === "session_expired" && (
+        <a className={styles.secondary} href={href("/login/")}>
+          ログイン
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** A failed action (delete, cancel, rename, export, request …). */
+export const ActionError = ({ kind }: { kind: AccountError["kind"] }) => (
+  <Failure kind={kind} text={ACTION_TEXT} />
+);
+
+/** A later read failed: the line above what is still on screen. */
+export const StaleLine = ({ kind }: { kind?: AccountError["kind"] }) =>
+  kind ? <Failure kind={kind} text={NETWORK_TEXT} /> : null;
 
 export function SignInNeeded({ expired }: { expired: boolean }) {
   return (

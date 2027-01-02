@@ -3,7 +3,9 @@
 /** /my/lineage/?id=… : waiting, failed, not found, or the lineage itself. */
 import { useEffect, useRef, useState } from "react";
 import {
+  CONTACT_LABEL,
   dateJa,
+  estimateText,
   FAILURE_REASON,
   failureText,
   KEEPS_GOING_TEXT,
@@ -11,34 +13,37 @@ import {
   QUEUE_TEXT,
   STAGE_LABEL,
   STAGES,
+  USUAL_TIME_TEXT,
 } from "../../lib/account/text";
-import type { LineageDetail, LineageSummary } from "../../lib/account/types";
+import type { Account, LineageDetail, LineageSummary } from "../../lib/account/types";
 import { PRIVATE_REPORT_URL } from "../../lib/site-links";
 import styles from "./account.module.css";
 import { ConfirmRemoval, type Removal } from "./confirm";
 import { flash, saveDraft, useAccount, useLoad } from "./context";
-import { href, LoadError, Loading, SignedIn, SignInNeeded } from "./ui";
+import { href, LoadError, Loading, SignedIn, SignInNeeded, StaleLine } from "./ui";
 import { PrivateViewer } from "./viewer";
 
 export const WAIT_POLL_MS = 5_000;
 
 export function LineageScreen() {
-  return <SignedIn>{() => <Lineage />}</SignedIn>;
+  return <SignedIn>{(account) => <Lineage account={account} />}</SignedIn>;
 }
 
-function Lineage() {
+function Lineage({ account }: { account: Account }) {
   const { client } = useAccount();
   const [id] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
-  const { state, refresh, retry } = useLoad<LineageDetail>(() => client.lineage(id), id);
+  const { state, settled, refresh, retry } = useLoad<LineageDetail>(() => client.lineage(id), id);
   const building = state.phase === "ready" && state.data.status.kind === "building";
   // Say 「完成しました」 only when the reader watched it finish.
   const watched = useRef(false);
   if (building) watched.current = true;
+  const ended = state.phase === "ready" && state.stale === "session_expired";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settled restarts the timer.
   useEffect(() => {
-    if (!building) return;
-    const timer = window.setInterval(refresh, WAIT_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [building, refresh]);
+    if (!building || ended) return;
+    const timer = window.setTimeout(refresh, WAIT_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [building, ended, settled, refresh]);
 
   if (state.phase === "loading") return <Loading />;
   if (state.phase === "error") {
@@ -57,7 +62,12 @@ function Lineage() {
       </div>
     );
   }
-  return <Detail data={data} finished={watched.current} />;
+  return (
+    <>
+      <StaleLine kind={state.stale} />
+      <Detail account={account} data={data} finished={watched.current} refresh={refresh} />
+    </>
+  );
 }
 
 function Back({ primary = false }: { primary?: boolean }) {
@@ -71,11 +81,15 @@ function Back({ primary = false }: { primary?: boolean }) {
 }
 
 function Detail({
+  account,
   data,
   finished,
+  refresh,
 }: {
+  account: Account;
   data: Extract<LineageDetail, LineageSummary>;
   finished: boolean;
+  refresh: () => void;
 }) {
   const { navigate } = useAccount();
   const [removal, setRemoval] = useState<Removal | null>(null);
@@ -88,6 +102,10 @@ function Detail({
       </p>
       <h1 className={styles.title}>{theme}</h1>
       <p className={styles.badge}>あなただけに表示しています</p>
+      {/* Always there and filled later, so that it is read out. */}
+      <p role="status" data-finished>
+        {status.kind === "ready" && finished ? "完成しました" : ""}
+      </p>
       {status.kind === "building" && (
         <div className={styles.card}>
           <ol className={styles.steps} aria-label="作成の進み具合">
@@ -116,6 +134,10 @@ function Detail({
           <p role="status">
             {status.stage === "queued" ? QUEUE_TEXT : `現在の工程: ${STAGE_LABEL[status.stage]}`}
           </p>
+          {status.stage !== "queued" && (
+            <p data-estimate>{estimateText(status.startedAt ?? data.createdAt)}</p>
+          )}
+          <p>{USUAL_TIME_TEXT}</p>
           <p>{KEEPS_GOING_TEXT}</p>
           <div className={styles.actions}>
             <button type="button" className={styles.secondary} onClick={() => ask("cancel")}>
@@ -134,11 +156,11 @@ function Detail({
               className={styles.primary}
               onClick={() => {
                 // The theme travels in this tab's storage, never in the URL.
-                saveDraft(theme);
+                saveDraft(theme, account.accountNumber);
                 navigate("/my/");
               }}
             >
-              もう一度頼む
+              もう一度作る
             </button>
             <button type="button" className={styles.secondary} onClick={() => ask("delete")}>
               消す
@@ -151,7 +173,7 @@ function Detail({
           <p>権利者からの依頼により、表示を止めています。</p>
           <div className={styles.actions}>
             <a className={styles.primary} href={PRIVATE_REPORT_URL} rel="noopener">
-              問い合わせ
+              {CONTACT_LABEL}
             </a>
             <button type="button" className={styles.secondary} onClick={() => ask("delete")}>
               消す
@@ -161,7 +183,6 @@ function Detail({
       )}
       {status.kind === "ready" && (
         <>
-          {finished && <p role="status">完成しました</p>}
           <p className={styles.muted}>
             {dateJa(data.createdAt)} 作成・{status.paperCount} 論文。出典: 引用の情報と文は Semantic
             Scholar、書誌は OpenAlex・arXiv などから。
@@ -178,6 +199,7 @@ function Detail({
         <ConfirmRemoval
           removal={removal}
           onClose={() => setRemoval(null)}
+          onFailed={refresh}
           onDone={() => {
             flash(removal.kind === "delete" ? "lineage_deleted" : "request_cancelled");
             navigate("/my/");

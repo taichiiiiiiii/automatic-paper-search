@@ -42,12 +42,14 @@ export type FailureReason = "too_few_papers" | "busy" | "check_failed";
 
 export type LineageStatus =
   | { kind: "ready"; paperCount: number }
-  | { kind: "building"; stage: BuildStage }
+  /** `startedAt`: when the build itself began (not the wait in the queue). */
+  | { kind: "building"; stage: BuildStage; startedAt?: string }
   | { kind: "failed"; reason: FailureReason; counted: boolean }
   | { kind: "blocked" };
 
 export interface LineageSummary {
-  /** Random id; the only thing about a private lineage that goes in a URL. */
+  /** Random id: what these screens put in a URL. The reused viewer also adds
+   * the search text and selected paper ids to it (#1196, still open). */
   id: string;
   theme: string;
   createdAt: string;
@@ -71,6 +73,8 @@ export type Rejection =
   /** Shown with the same words as the whole-service limit (§7.2). */
   | "cost_limit"
   | "unverifiable"
+  /** Another request of this reader is still being built. */
+  | "open_request"
   | ServiceBlock
   | "invalid_theme";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { EXPIRED_TEXT, NETWORK_TEXT } from "../../lib/account/text";
+import { EXPIRED_TEXT, LOGIN_NETWORK_TEXT } from "../../lib/account/text";
 import type { LoginOutcome } from "../../lib/account/types";
 import styles from "./account.module.css";
 import { flash, useAccount } from "./context";
@@ -11,8 +11,9 @@ import { href } from "./ui";
 const FAILURE: Partial<Record<LoginOutcome | "network", string>> = {
   cancelled: "ログインをやめました。",
   failed: "ログインを確かめられませんでした。もう一度お試しください。",
-  cookie_blocked: "ログインには cookie が要ります。ブラウザの設定を確かめてください。",
-  network: NETWORK_TEXT,
+  cookie_blocked:
+    "ログインには cookie（ブラウザに保存する小さな記録）が必要です。ブラウザの設定で許可してから、もう一度お試しください。",
+  network: LOGIN_NETWORK_TEXT,
 };
 
 export function LoginScreen() {
@@ -76,7 +77,7 @@ export function LoginScreen() {
                 d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
               />
             </svg>
-            {failure ? "Google で続ける（もう一度）" : "Google で続ける"}
+            Google で続ける
           </button>
           <p>はじめての方は、この後にアカウントを作ります。パスワードは要りません。</p>
         </>
