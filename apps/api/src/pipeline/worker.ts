@@ -790,15 +790,19 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     // (PIPELINE_SETTLE_MS); an ended one has its record closed.
     // #904 review: during a start it re-arms (now + PIPELINE_SETTLE_MS)
     // and returns instead of throwing into the runtime's alarm retries.
-    await pipelineAlarm({
-      container: this.container(),
-      store: this.store(),
-      gate: this.gate,
-      now: Date.now,
-      // #1044 (prefetch): a waiting V peeks A at every alarm too.
-      advanceVerify: (runId) => advanceVerifyWait(this.verifyWaitDeps(), runId),
-    });
-    this.permits()?.sweepLater();
+    try {
+      await pipelineAlarm({
+        container: this.container(),
+        store: this.store(),
+        gate: this.gate,
+        now: Date.now,
+        // #1044 (prefetch): a waiting V peeks A at every alarm too.
+        advanceVerify: (runId) => advanceVerifyWait(this.verifyWaitDeps(), runId),
+      });
+    } finally {
+      // #1194: also when destroy() failed: the run goes on and costs more.
+      this.permits()?.sweepLater();
+    }
   }
 }
 

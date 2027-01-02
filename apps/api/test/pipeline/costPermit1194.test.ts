@@ -17,8 +17,10 @@ import {
   permitSize,
   readCostPermit,
   reportPermit,
+  SCHEDULED_HOLD,
   takePermit,
   viewPermits,
+  WEEKLY_JOBS_ON_CLOUDFLARE,
 } from "../../src/pipeline/cost-permit.js";
 import { RUN_SUMMARY_SCHEMA } from "../../src/pipeline/run-result.js";
 
@@ -91,6 +93,7 @@ function fakeSlot(name: string, env: unknown) {
   const background: Promise<unknown>[] = [];
   /** Every use of the synchronous storage, by key. */
   const kvCalls: string[] = [];
+  const kvPuts: string[] = [];
   let main: { resolve(): void; reject(e: unknown): void } | null = null;
   const read = (k: string) => structuredClone(storage.get(k));
   const write = (k: string, v: unknown) => void storage.set(k, structuredClone(v));
@@ -102,6 +105,7 @@ function fakeSlot(name: string, env: unknown) {
     },
     put: (k: string, v: unknown) => {
       kvCalls.push(k);
+      kvPuts.push(k);
       if (state.failKv) throw new Error("storage down");
       write(k, v);
     },
@@ -161,6 +165,7 @@ function fakeSlot(name: string, env: unknown) {
     starts,
     background,
     kvCalls,
+    kvPuts,
     object: make(),
     record: () => storage.get("run") as PipelineRunRecord | undefined,
     open: () => (storage.get(OPEN_PERMITS_KEY) ?? []) as unknown[],
@@ -173,6 +178,11 @@ function fakeSlot(name: string, env: unknown) {
       state.running = false;
       if (code === 0) main?.resolve();
       else main?.reject(Object.assign(new Error("exit"), { exitCode: code }));
+      await turn();
+    },
+    /** monitor() fails; the Container goes on. */
+    async loseMonitor() {
+      main?.reject(new Error("monitor lost"));
       await turn();
     },
     async tick() {
@@ -240,7 +250,14 @@ function world(mode: string | undefined, over: Record<string, unknown> = {}) {
       await turn();
     }
   };
-  type Row = { kind: string; state: string; ms: number; at: number; over?: true };
+  type Row = {
+    kind: string;
+    state: string;
+    ms: number;
+    at: number;
+    over?: true;
+    cpu_ms?: number;
+  };
   const rows = (key = MONTH) =>
     Object.values((s0.storage.get(key) as { rows: Record<string, Row> } | undefined)?.rows ?? {});
   /** Fills the month up to `usd` below the ceiling with one old finished run. */
@@ -267,12 +284,18 @@ const ask = (id: string, over: Partial<PermitAsk> = {}): PermitAsk => ({
   ms: 14 * MIN,
   ...over,
 });
+/** This month's numbers; an unreadable month fails the test. */
+function view(kv: PermitKv, now = T0, weekly?: typeof SCHEDULED_HOLD) {
+  const month = viewPermits(kv, now, weekly)[0]!;
+  if ("error" in month) throw new Error(month.error);
+  return month;
+}
 /** One settled row that leaves `below` dollars under the ceiling. */
 function fill(kv: PermitKv, below: number) {
   const counted = (ms: number) => {
     const copy = memory();
     reportPermit(copy, ask("fill", { at: T0 }), { state: "settled", ms });
-    return viewPermits(copy, T0)[0]!.counted_usd;
+    return view(copy).counted_usd;
   };
   let [lo, hi] = [0, 1e9];
   for (let i = 0; i < 60; i += 1) {
@@ -282,7 +305,7 @@ function fill(kv: PermitKv, below: number) {
   }
   reportPermit(kv, ask("fill", { at: T0 }), { state: "settled", ms: lo });
 }
-const summary = (exitCode: number) => ({
+const summary = (exitCode: number, cpu_ms?: number) => ({
   schema: RUN_SUMMARY_SCHEMA,
   exitCode,
   status: null,
@@ -290,6 +313,7 @@ const summary = (exitCode: number) => ({
   edges: null,
   gate: null,
   duration: 1_000,
+  ...(cpu_ms === undefined ? {} : { timing: { usage: { cpu_ms } } }),
 });
 
 // ------------------------------------------------------------ the switch
@@ -475,49 +499,92 @@ describe("#1194: no start without a permit", () => {
       "rehearsal pair": ["rehearsal", "rehearsal"],
       "rehearsal A first": ["rehearsal"],
     });
+    // The weekly jobs' share is held exactly when a way to start them exists.
+    expect(WEEKLY_JOBS_ON_CLOUDFLARE).toBe(Object.values(kinds).flat().includes("scheduled"));
   });
 });
 
 // ------------------------------------------------------------ the count
 
 describe("#1194: what the ceiling counts", () => {
-  const counted = (kv: PermitKv, now = T0) => viewPermits(kv, now)[0]!.counted_usd;
+  const counted = (kv: PermitKv) => view(kv).counted_usd;
 
-  it("stops a month where design 58 says $6.00 does: after the 14th lineage", () => {
-    // One lineage: A, V, its expansion and that one's check (#1184's model, seconds).
-    const lineage = [
-      ["2cpu-4gib", 217.7],
-      ["4cpu-4gib", 156],
-      ["2cpu-4gib", 680.75],
-      ["4cpu-4gib", 72],
+  it("admits what designs 57 and 58 say: $6.00, lineages with their expansion", () => {
+    // Seconds and CPU seconds of A and V: #1184's averages, and 2027-01-02's rehearsal.
+    const average = [
+      ["2cpu-4gib", 217.7, 112],
+      ["4cpu-4gib", 156, 92],
+    ] as const;
+    const rehearsal = [
+      ["2cpu-4gib", 271.623, 19.201],
+      ["4cpu-4gib", 211.387, 73.356],
+    ] as const;
+    // The expansion and its check: #1184's model, not yet measured in a Container.
+    const expansion = [
+      ["2cpu-4gib", 680.75, 300],
+      ["4cpu-4gib", 72, 92],
     ] as const;
     // §7.2's worst case: 91 minutes in all, $0.39.
     const worst = { ms: 42.5 * MIN, follow: { size: permitSize("4cpu-4gib"), ms: 48.5 * MIN } };
-    const kv = memory();
-    let n = 0;
-    while (takePermit(kv, ask(`0-${n}`, { ...worst, group: `g${n}` }), true, T0).ok) {
-      for (const [i, [size, s]] of lineage.entries())
-        reportPermit(kv, ask(`${i}-${n}`, { size: permitSize(size), group: `g${n}` }), {
-          state: "settled",
-          ms: s * 1000,
-        });
-      n += 1;
-    }
-    expect(n).toBe(14);
-    expect(viewPermits(kv, T0)[0]).toMatchObject({ refused: 1, would_refuse: 0 });
+    const admitted = (
+      pair: typeof average | typeof rehearsal,
+      measured: boolean,
+      weekly: typeof SCHEDULED_HOLD,
+    ) => {
+      const kv = memory();
+      let n = 0;
+      while (takePermit(kv, ask(`0-${n}`, { ...worst, group: `g${n}` }), true, T0, weekly).ok) {
+        for (const [i, [size, s, cpu]] of [...pair, ...expansion].entries())
+          reportPermit(kv, ask(`${i}-${n}`, { size: permitSize(size), group: `g${n}` }), {
+            state: "settled",
+            ms: s * 1000,
+            ...(measured ? { cpu_ms: cpu * 1000 } : {}),
+          });
+        n += 1;
+      }
+      expect(view(kv)).toMatchObject({ refused: 1, would_refuse: 0 });
+      return n;
+    };
+    const table = (pair: typeof average | typeof rehearsal) => [
+      admitted(pair, true, []),
+      admitted(pair, true, SCHEDULED_HOLD),
+      admitted(pair, false, []),
+      admitted(pair, false, SCHEDULED_HOLD),
+    ];
+    expect(table(average)).toEqual([49, 33, 20, 14]);
+    expect(table(rehearsal)).toEqual([52, 35, 18, 12]);
   });
 
-  it("holds the weekly jobs from the first of the month; scheduled runs use that up first", () => {
+  it("a finished run counts its measured CPU and a quarter more, never above full CPU", () => {
+    const minutes = (cpu_ms?: unknown) => {
+      const kv = memory();
+      const news = { state: "settled", ms: 10 * MIN, ...(cpu_ms === undefined ? {} : { cpu_ms }) };
+      reportPermit(kv, ask("x"), news as never);
+      const { settled, cpu_unknown } = view(kv);
+      return [settled.vcpu_min, cpu_unknown];
+    };
+    expect(minutes(4 * MIN)).toEqual([5, 0]);
+    expect(minutes(19 * MIN)).toEqual([20, 0]);
+    expect(minutes(20 * MIN)).toEqual([20, 0]);
+    for (const bad of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, 20 * MIN + 1, "60"])
+      expect(minutes(bad), String(bad)).toEqual([20, 1]);
+  });
+
+  it("holds the weekly jobs' share only once they run here; scheduled runs use it up first", () => {
+    const usd = (kv: PermitKv, weekly?: typeof SCHEDULED_HOLD) => view(kv, T0, weekly).counted_usd;
     const kv = memory();
-    // 330 of the 375 included vCPU minutes go to the hold and this run.
-    reportPermit(kv, ask("x", { ms: 180 * MIN }), { state: "settled", ms: 180 * MIN });
-    const before = counted(kv);
-    expect(before).toBeGreaterThan(5);
-    expect(viewPermits(kv, T0)[0]!.settled_usd).toBe(5);
+    // 360 of the 375 included vCPU minutes.
+    reportPermit(kv, ask("x"), { state: "settled", ms: 180 * MIN });
+    expect(WEEKLY_JOBS_ON_CLOUDFLARE).toBe(false);
+    expect(usd(kv)).toBe(5);
+    const held = usd(kv, SCHEDULED_HOLD);
+    expect(held).toBeGreaterThan(5);
     takePermit(kv, ask("s1", { kind: "scheduled", ms: 60 * MIN }), true, T0);
-    expect(counted(kv)).toBe(before);
+    expect(usd(kv, SCHEDULED_HOLD)).toBe(held);
+    // Without the hold a scheduled run counts like any other.
+    expect(usd(kv)).toBeGreaterThan(5);
     takePermit(kv, ask("s2", { kind: "scheduled", ms: 180 * MIN }), true, T0);
-    expect(counted(kv)).toBeGreaterThan(before);
+    expect(usd(kv, SCHEDULED_HOLD)).toBeGreaterThan(held);
   });
 
   it("every kind draws on the same month, and stops at the ceiling to the cent", () => {
@@ -535,7 +602,7 @@ describe("#1194: what the ceiling counts", () => {
       const kv = memory();
       fill(kv, 0.04);
       expect(takePermit(kv, one, false, T0)).toEqual({ ok: true });
-      expect(viewPermits(kv, T0)[0]).toMatchObject({ would_refuse: 1, refused: 0 });
+      expect(view(kv)).toMatchObject({ would_refuse: 1, refused: 0 });
     }
   });
 
@@ -562,6 +629,27 @@ describe("#1194: what the ceiling counts", () => {
       expect(() => takePermit(memory(), ask("x", over as never), true, T0)).toThrow();
   });
 
+  it("a month that can not be read does not hide the other", async () => {
+    const w = world("record");
+    await w.http("start", { ...op("op-1"), slot: "shadow-0" });
+    await w.settle();
+    w.s0.storage.set(`${COST_MONTH_PREFIX}2026-12`, { v: 9 });
+    const months = async () => {
+      const answer = await w.routed.costPermit();
+      return answer.ok ? answer.months : null;
+    };
+    expect(await months()).toMatchObject([
+      { month: "2027-01", runs: { operator: { held: 1 } } },
+      { month: "2026-12", error: "unreadable" },
+    ]);
+    w.s0.storage.set(MONTH, "broken");
+    w.s0.storage.delete(`${COST_MONTH_PREFIX}2026-12`);
+    expect(await months()).toMatchObject([
+      { month: "2027-01", error: "unreadable" },
+      { month: "2026-12", counted_usd: 5 },
+    ]);
+  });
+
   it("the answer to the operator has numbers and fixed words only", async () => {
     const w = world("record");
     await w.routed.start(reqOf(1));
@@ -571,7 +659,9 @@ describe("#1194: what the ceiling counts", () => {
     const text = JSON.stringify(answer);
     expect(text).not.toMatch(/secret|theme-|0000-4000|shadow/i);
     expect(answer.ok && answer.months.map((m) => m.month)).toEqual(["2027-01", "2026-12"]);
-    expect(answer.ok && answer.months[0]?.runs.visitor).toEqual({ held: 2, settled: 0 });
+    expect(answer.ok && answer.months[0]).toMatchObject({
+      runs: { visitor: { held: 2, settled: 0 } },
+    });
   });
 });
 
@@ -581,10 +671,10 @@ describe("#1194: held at the worst case, settled when the stop is confirmed", ()
   it("a pair: A and V held with A, then both settled at their measured time", async () => {
     const w = world("enforce");
     await w.routed.startSource(reqOf(1));
-    const held = viewPermits({ get: (k) => w.s0.storage.get(k), put: () => {} }, Date.now())[0]!;
+    const held = view({ get: (k) => w.s0.storage.get(k), put: () => {} }, Date.now());
     at(90_000);
     await w.routed.start(reqOf(1));
-    const both = viewPermits({ get: (k) => w.s0.storage.get(k), put: () => {} }, Date.now())[0]!;
+    const both = view({ get: (k) => w.s0.storage.get(k), put: () => {} }, Date.now());
     expect(w.rows().map((r) => [r.state, r.ms])).toEqual([
       ["held", 14 * MIN + MARGIN],
       ["held", 14 * MIN + MARGIN],
@@ -640,6 +730,39 @@ describe("#1194: held at the worst case, settled when the stop is confirmed", ()
     await w.http("stop", { slot: "shadow-1" });
     await w.settle();
     expect(w.rows()).toMatchObject([{ state: "settled", ms: 10 * MIN }]);
+  });
+
+  it("a run that ended itself settles at its CPU; a stopped one at full CPU", async () => {
+    for (const stopped of [false, true]) {
+      const w = world("record");
+      await w.http("start", { ...op("op-1"), slot: "shadow-1" });
+      await w.settle();
+      expect(w.rows()[0]).not.toHaveProperty("cpu_ms");
+      at(5 * MIN);
+      await w.s1.object.recordSummary("op-1", summary(0, 2 * MIN) as never);
+      if (stopped) await w.http("stop", { slot: "shadow-1" });
+      else await w.s1.exit(0);
+      await w.settle();
+      expect(w.rows()).toMatchObject([{ state: "settled", ms: 5 * MIN }]);
+      expect(w.rows()[0]!.cpu_ms).toBe(stopped ? undefined : 2 * MIN);
+      at(0);
+    }
+  });
+
+  it("looking at a run that goes on writes nothing", async () => {
+    const w = world("record");
+    await w.http("start", { ...op("op-1"), slot: "shadow-1" });
+    await w.settle();
+    const before = w.s1.kvPuts.length;
+    for (let i = 1; i <= 5; i += 1) {
+      at(i * MIN);
+      await w.http("status", { slot: "shadow-1" });
+      await w.settle();
+    }
+    expect(w.s1.kvPuts.slice(before)).toEqual([]);
+    await w.s1.exit(0);
+    await w.settle();
+    expect(w.rows()).toMatchObject([{ state: "settled", ms: 5 * MIN }]);
   });
 
   it("the ceiling's alarm ends and settles a run nobody looks at", async () => {
@@ -750,6 +873,95 @@ describe("#1194: crashes, repeats and mixed versions", () => {
     expect(report).toHaveBeenCalledTimes(3);
     expect(w.rows()).toMatchObject([{ state: "settled", ms: 5 * MIN }]);
     expect(w.s1.open()).toEqual([]);
+  });
+
+  it("L1: a permit the ledger never accepts does not keep back the later ones", async () => {
+    const DEC = `${COST_MONTH_PREFIX}2026-12`;
+    vi.setSystemTime(Date.parse("2026-12-20T09:00:00Z"));
+    const w = world("record");
+    await w.http("start", { ...op("op-1"), slot: "shadow-1" });
+    await w.settle();
+    w.s0.storage.set(DEC, { v: 9 });
+    await w.s1.exit(0);
+    await w.settle();
+    at(0);
+    for (const n of [2, 3]) {
+      await w.http("start", { ...op(`op-${n}`), slot: "shadow-1" });
+      at(n * 5 * MIN);
+      await w.s1.exit(0);
+      await w.settle();
+    }
+    expect(w.rows().map((r) => r.state)).toEqual(["settled", "settled"]);
+    // December's is kept and still said to be unreported.
+    expect(w.s1.open()).toHaveLength(1);
+    expect(lines.join()).toMatch(/not reported \(cost ledger unreadable\)/);
+    expect(w.s0.storage.get(DEC)).toEqual({ v: 9 });
+  });
+
+  it("L2: enforce reports what finished before it asks for room", async () => {
+    const w = world("enforce");
+    // Room for one operator's run at its worst ($0.33), not for two.
+    w.fillTo(0.35);
+    expect((await w.http("start", { ...op("op-1"), slot: "shadow-1" })).status).toBe(202);
+    const report = vi.spyOn(w.s0.object, "costReport").mockRejectedValueOnce(new Error("reset"));
+    at(MIN);
+    await w.s1.exit(0);
+    await w.settle();
+    expect(w.rows().filter((r) => r.state === "held")).toHaveLength(1);
+    const order: string[] = [];
+    const take = w.s0.object.costTake.bind(w.s0.object);
+    report.mockImplementation(async (...a) => {
+      order.push(a[1].state);
+      await PipelineContainer.prototype.costReport.apply(w.s0.object, a);
+    });
+    vi.spyOn(w.s0.object, "costTake").mockImplementation(async (...a) => {
+      order.push("take");
+      return take(...a);
+    });
+    expect((await w.http("start", { ...op("op-2"), slot: "shadow-1" })).status).toBe(202);
+    expect(order).toEqual(["settled", "take"]);
+  });
+
+  it("L3: a run that outlives its ceiling with only the alarm looking is counted in full", async () => {
+    const w = world("record");
+    await w.http("start", { ...op("op-1"), slot: "shadow-1" });
+    await w.settle();
+    w.s1.state.failDestroy = true;
+    for (const minute of [91, 130]) {
+      at(minute * MIN);
+      // The runtime calls a failed alarm again.
+      await expect(w.s1.object.alarm()).rejects.toThrow("not destroyed");
+      await w.settle();
+    }
+    expect(w.rows()).toMatchObject([{ state: "held", ms: 130 * MIN + MARGIN }]);
+    w.s1.state.failDestroy = false;
+    await w.s1.object.alarm();
+    await w.settle();
+    expect(w.rows()).toMatchObject([{ state: "settled", ms: 130 * MIN }]);
+  });
+
+  it("L4: a recorded end does not settle a Container that is still running", async () => {
+    const w = world("record");
+    await w.http("start", { ...op("op-1"), slot: "shadow-1" });
+    await w.settle();
+    at(5 * MIN);
+    await w.s1.object.recordSummary("op-1", summary(0, MIN) as never);
+    await w.s1.loseMonitor();
+    await w.settle();
+    expect(w.s1.record()).toMatchObject({ outcome: "failed", endedAt: T0 + 5 * MIN });
+    expect(w.rows()).toMatchObject([{ state: "held" }]);
+    at(20 * MIN);
+    await w.http("status", { slot: "shadow-1" });
+    await w.settle();
+    expect(w.rows()).toMatchObject([{ state: "held" }]);
+    w.s1.state.running = false;
+    at(60 * MIN);
+    await w.http("status", { slot: "shadow-1" });
+    await w.settle();
+    // Counted to where it was last seen running, not to the recorded end.
+    expect(w.rows()).toMatchObject([{ state: "settled", ms: 20 * MIN }]);
+    // What it did after its measurement is not known.
+    expect(w.rows()[0]).not.toHaveProperty("cpu_ms");
   });
 
   it("settled and released are final, whatever arrives later and in whatever order", () => {

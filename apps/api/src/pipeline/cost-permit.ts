@@ -7,8 +7,8 @@
 //  - the SLOT's side: the permits whose end the ledger has not confirmed yet are
 //    kept in the slot's own object, so an eviction or a lost call loses nothing.
 //
-// A permit: held at the worst case → settled with the measured time once the stop
-// is confirmed, or released when nothing was launched. The last two are final.
+// A permit: held at the worst case → settled with the measured time and CPU once
+// the stop is confirmed, or released when nothing was launched. The last two are final.
 //
 // The switch is the pipeline Worker's variable COST_PERMIT (a Worker secret, like
 // PIPELINE_ENABLED): `off` / `record` / `enforce`. Not set, or anything else, is
@@ -78,11 +78,20 @@ export const permitSize = (name: PipelineInstance): PipelineInstanceSize => ({
   ...{ ...NAMED_SIZES, ...PIPELINE_CUSTOM_INSTANCES }[name],
 });
 
-/** A size for a time, the CPU counted as fully used. */
+/** A size for a time. */
 interface Load {
   size: PipelineInstanceSize;
   ms: number;
+  /** A finished run's own CPU time (#1187), as it was measured. */
+  cpu_ms?: number;
 }
+/** The measurement leaves out the run's last moments and the VM's own share. */
+const CPU_MARGIN = 1.25;
+/** Nothing usable was measured: the CPU counts as fully used. */
+const cpuUnknown = ({ size, ms, cpu_ms }: Load) =>
+  cpu_ms === undefined || !Number.isFinite(cpu_ms) || cpu_ms <= 0 || cpu_ms > size.vcpu * ms;
+const cpuMs = (l: Load) =>
+  cpuUnknown(l) ? l.size.vcpu * l.ms : Math.min(l.size.vcpu * l.ms, l.cpu_ms! * CPU_MARGIN);
 interface Usage {
   gib_s: number;
   vcpu_s: number;
@@ -90,9 +99,10 @@ interface Usage {
 }
 const usageOf = (loads: readonly Load[]): Usage => {
   const u = { gib_s: 0, vcpu_s: 0, gb_s: 0 };
-  for (const { size, ms } of loads) {
+  for (const load of loads) {
+    const { size, ms } = load;
     u.gib_s += (size.memoryMib / 1024) * (ms / 1000);
-    u.vcpu_s += size.vcpu * (ms / 1000);
+    u.vcpu_s += cpuMs(load) / 1000;
     u.gb_s += (size.diskMb / 1000) * (ms / 1000);
   }
   return u;
@@ -102,15 +112,19 @@ const usdOf = (u: Usage): number =>
   UNITS.reduce((sum, k) => sum + Math.max(0, u[k] - INCLUDED[k]) * USD[k], PLAN_USD);
 
 /**
- * §7.2: the weekly jobs of the sample themes are held from the first of the month:
- * an average month of 30-minute builds and their 75-second checks. Scheduled runs
- * use this up first. Those jobs still run on GitHub, so today nothing does.
+ * §7.2: the weekly jobs of the sample themes: an average month of 30-minute builds
+ * and their 75-second checks, held from the first of the month. Scheduled runs use
+ * this up first.
  */
 const WEEKS = 365 / 12 / 7;
 export const SCHEDULED_HOLD: readonly Load[] = [
   { size: permitSize("2cpu-4gib"), ms: WEEKS * 30 * 60_000 },
   { size: permitSize("4cpu-4gib"), ms: WEEKS * 75_000 },
 ];
+/** Those jobs run on GitHub today, so nothing is held for them. The PR that moves
+ * them here turns this on with its start path; a test ties the two together. */
+export const WEEKLY_JOBS_ON_CLOUDFLARE: boolean = false;
+const WEEKLY_HOLD = WEEKLY_JOBS_ON_CLOUDFLARE ? SCHEDULED_HOLD : [];
 
 // ------------------------------------------------------------ the ledger
 
@@ -180,7 +194,12 @@ const followHeld = (row: PermitRow, rows: readonly PermitRow[], now: number) =>
   !rows.some((r) => r !== row && r.group === row.group && r.state !== "released");
 
 /** "Used + held + the scheduled jobs' share" (+ `extra`) in dollars. */
-function countedUsd(m: CostMonth, now: number, extra: readonly Load[] = []): number {
+function countedUsd(
+  m: CostMonth,
+  now: number,
+  weekly: readonly Load[],
+  extra: readonly Load[] = [],
+): number {
   const rows = Object.values(m.rows);
   const loads: Load[] = [...extra];
   for (const r of rows) {
@@ -189,7 +208,7 @@ function countedUsd(m: CostMonth, now: number, extra: readonly Load[] = []): num
   }
   const total = usageOf(loads);
   const scheduled = usageOf(rows.filter((r) => r.kind === "scheduled"));
-  const hold = usageOf(SCHEDULED_HOLD);
+  const hold = usageOf(weekly);
   for (const k of UNITS) total[k] += Math.max(scheduled[k], hold[k]);
   const usd = usdOf(total);
   if (!Number.isFinite(usd)) throw new TypeError("cost ledger unreadable");
@@ -245,13 +264,14 @@ export function takePermit(
   ask: PermitAsk,
   enforce: boolean,
   now: number,
+  weekly = WEEKLY_HOLD,
 ): PermitAnswer {
   checkAsk(ask);
   const { name, m, row, covered } = locate(kv, ask);
   if (row !== undefined)
     return row.state === "held" ? { ok: true } : { ok: false, error: "permit_closed" };
   const extra = ask.follow === undefined ? [ask] : [ask, ask.follow];
-  const over = !covered && countedUsd(m, now, extra) > COST_CEILING_USD;
+  const over = !covered && countedUsd(m, now, weekly, extra) > COST_CEILING_USD;
   if (over && enforce) {
     m.refused += 1;
     save(kv, name, m);
@@ -266,6 +286,8 @@ export function takePermit(
 export interface PermitNews {
   state: PermitRow["state"];
   ms: number;
+  /** Only with `settled`. */
+  cpu_ms?: number;
 }
 
 /**
@@ -275,51 +297,64 @@ export interface PermitNews {
 export function reportPermit(kv: PermitKv, ask: PermitAsk, news: PermitNews): void {
   checkAsk({ ...ask, ms: news.ms });
   const { name, m, row } = locate(kv, ask);
-  if (row === undefined) addRow(m, ask.id, { ...rowOf(ask, news.state), ms: news.ms });
+  const cpu = news.cpu_ms === undefined ? {} : { cpu_ms: news.cpu_ms };
+  if (row === undefined) addRow(m, ask.id, { ...rowOf(ask, news.state), ms: news.ms, ...cpu });
   else if (row.state !== "held") return;
   else {
     row.ms = news.state === "held" ? Math.max(row.ms, news.ms) : news.ms;
     row.state = news.state;
+    Object.assign(row, cpu);
   }
   save(kv, name, m);
 }
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
-/** Numbers only: no id, no request, no theme. This month, then the last one. */
-export function viewPermits(kv: PermitKv, now: number) {
+/** Numbers only: no id, no request, no theme. This month, then the last one; one
+ * that can not be read does not hide the other. */
+export function viewPermits(kv: PermitKv, now: number, weekly = WEEKLY_HOLD) {
   const first = new Date(now);
   const before = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - 1, 1);
   return [monthOf(now), monthOf(before)].map((month) => {
-    const m = readMonth(kv, month);
-    const rows = Object.values(m.rows);
-    const settled = rows.filter((r) => r.state === "settled");
-    const held = rows.filter((r) => r.state === "held");
-    const u = usageOf(settled);
-    return {
-      month,
-      ceiling_usd: COST_CEILING_USD,
-      /** What the ceiling is compared with. */
-      counted_usd: round(countedUsd(m, now)),
-      /** The finished runs alone, with the plan's fee. */
-      settled_usd: round(usdOf(u)),
-      settled: {
-        gib_h: round(u.gib_s / 3600),
-        vcpu_min: round(u.vcpu_s / 60),
-        gb_h: round(u.gb_s / 3600),
-      },
-      runs: Object.fromEntries(
-        PERMIT_KINDS.map((kind) => {
-          const count = (list: PermitRow[]) => list.filter((r) => r.kind === kind).length;
-          return [kind, { held: count(held), settled: count(settled) }];
-        }),
-      ),
-      never_started: rows.filter((r) => r.state === "released").length,
-      oldest_held_at: held.length === 0 ? null : Math.min(...held.map((r) => r.at)),
-      would_refuse: rows.filter((r) => r.over).length,
-      refused: m.refused,
-    };
+    try {
+      return viewMonth(kv, month, now, weekly);
+    } catch {
+      return { month, error: "unreadable" as const };
+    }
   });
+}
+
+function viewMonth(kv: PermitKv, month: string, now: number, weekly: readonly Load[]) {
+  const m = readMonth(kv, month);
+  const rows = Object.values(m.rows);
+  const settled = rows.filter((r) => r.state === "settled");
+  const held = rows.filter((r) => r.state === "held");
+  const u = usageOf(settled);
+  return {
+    month,
+    ceiling_usd: COST_CEILING_USD,
+    /** What the ceiling is compared with. */
+    counted_usd: round(countedUsd(m, now, weekly)),
+    /** The finished runs alone, with the plan's fee. */
+    settled_usd: round(usdOf(u)),
+    settled: {
+      gib_h: round(u.gib_s / 3600),
+      vcpu_min: round(u.vcpu_s / 60),
+      gb_h: round(u.gb_s / 3600),
+    },
+    runs: Object.fromEntries(
+      PERMIT_KINDS.map((kind) => {
+        const count = (list: PermitRow[]) => list.filter((r) => r.kind === kind).length;
+        return [kind, { held: count(held), settled: count(settled) }];
+      }),
+    ),
+    /** Finished runs whose CPU counts as fully used. */
+    cpu_unknown: settled.filter(cpuUnknown).length,
+    never_started: rows.filter((r) => r.state === "released").length,
+    oldest_held_at: held.length === 0 ? null : Math.min(...held.map((r) => r.at)),
+    would_refuse: rows.filter((r) => r.over).length,
+    refused: m.refused,
+  };
 }
 
 // ------------------------------------------------------------ the slot's side
@@ -336,6 +371,8 @@ interface OpenPermit {
   run_id: string;
   /** When its Container was launched; absent = it was not. */
   started_at?: number;
+  /** When it was last seen running after its end had been recorded. */
+  ran_on_at?: number;
   news?: PermitNews;
 }
 export const OPEN_PERMITS_KEY = "cost-open";
@@ -381,22 +418,27 @@ function newsOf(
   const record = slot.record?.runId === p.run_id ? slot.record : null;
   const started = p.started_at ?? record?.startedAt;
   if (started === undefined) return { state: "released", ms: 0 };
-  const settled = (end: number): PermitNews => ({
+  const settled = (end: number, cpu_ms?: number): PermitNews => ({
     state: "settled",
     ms: Math.min(Math.max(0, end - started), p.ask.ms),
+    ...(cpu_ms === undefined ? {} : { cpu_ms }),
   });
+  // Read right before the process ends, so only good for a run that ended itself.
+  const cpu = record?.summary?.timing?.usage?.cpu_ms;
   // Its end was never seen here (the switch was off, or it was given up as never
   // booted) and the slot moved on: the worst case stands.
   if (record === null) return settled(Number.POSITIVE_INFINITY);
-  // stop and the ceiling write `endedAt` BEFORE they destroy; every other end is
-  // written after the Container was seen to be gone.
-  const byStop = record.outcome === "stopped" || record.outcome === "timed_out";
-  if (record.endedAt !== undefined && !byStop) return settled(record.endedAt);
+  // A recorded end is no proof: stop and the ceiling write it BEFORE they destroy,
+  // and monitor() can fail while the Container goes on.
   if (slot.running)
     return now - started > p.ask.ms
       ? { state: "held", ms: now - started + PIPELINE_SETTLE_MS }
       : null;
-  if (record.endedAt === undefined) return endEvidence(record, now) ? settled(now) : null;
+  if (record.endedAt === undefined) return endEvidence(record, now) ? settled(now, cpu) : null;
+  if (record.outcome !== "stopped" && record.outcome !== "timed_out") {
+    const end = Math.max(record.endedAt, p.ran_on_at ?? 0);
+    return settled(end, end - record.endedAt > PIPELINE_SETTLE_MS ? undefined : cpu);
+  }
   if (bootWatched(record, now)) return null;
   return settled(record.stoppedUnconfirmedAt === undefined ? now : Number.POSITIVE_INFINITY);
 }
@@ -441,20 +483,23 @@ export class SlotPermits implements StartPermit {
         open.push({ ask, run_id: spec.runId });
       });
       this.current = ask.id;
-      // What `prior` and older runs left to report, before this one asks.
-      this.sweepLater();
     } catch (error) {
       this.failed("not stored", error);
       return enforce ? unavailable() : null;
     }
     if (!enforce) {
+      this.sweepLater();
       this.spawn(async () => void (await deps.ledger().costTake(ask, false)));
       return null;
     }
     try {
       const answer = await withStepTimeout(
         // Inside a promise: a missing binding is a refusal too.
-        Promise.resolve().then(() => deps.ledger().costTake(ask, true)),
+        (async () => {
+          // What finished is counted as measured before this one asks for room.
+          await this.sweep().catch((error: unknown) => this.failed("not reported", error));
+          return deps.ledger().costTake(ask, true);
+        })(),
         deps.answerTimeoutMs ?? PERMIT_ANSWER_TIMEOUT_MS,
         "cost permit",
       );
@@ -503,20 +548,29 @@ export class SlotPermits implements StartPermit {
       this.look(open, { ...slot, now: deps.now() });
       news = open.filter((p) => p.news !== undefined);
     });
+    // One that the ledger never accepts must not keep back the others.
+    const errors: unknown[] = [];
     for (const p of news) {
-      await deps.ledger().costReport(p.ask, p.news!);
-      this.edit((open) => {
-        const i = open.findIndex((o) => o.ask.id === p.ask.id);
-        if (i < 0) return;
-        if (p.news!.state !== "held") open.splice(i, 1);
-        else if (open[i]!.news?.state === "held") delete open[i]!.news;
-      });
+      try {
+        await deps.ledger().costReport(p.ask, p.news!);
+        this.edit((open) => {
+          const i = open.findIndex((o) => o.ask.id === p.ask.id);
+          if (i < 0) return;
+          if (p.news!.state !== "held") open.splice(i, 1);
+          else if (open[i]!.news?.state === "held") delete open[i]!.news;
+        });
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    if (errors.length > 0) throw errors[0];
   }
 
   private look(open: OpenPermit[], slot: Parameters<typeof newsOf>[1]): void {
     for (const p of open) {
       if (p.news !== undefined && p.news.state !== "held") continue;
+      if (slot.running && slot.record?.runId === p.run_id && slot.record.endedAt !== undefined)
+        p.ran_on_at = slot.now;
       const news = newsOf(p, slot);
       if (news === null) continue;
       p.news = news;
@@ -531,11 +585,13 @@ export class SlotPermits implements StartPermit {
     return stored as OpenPermit[];
   }
 
-  /** Read, change, write without an await in between. */
+  /** Read, change, write without an await in between. Every poll of a run comes
+   * here, so nothing is written when nothing changed. */
   private edit(change: (open: OpenPermit[]) => void): void {
     const open = this.read();
+    const before = JSON.stringify(open);
     change(open);
-    this.deps.kv.put(OPEN_PERMITS_KEY, open);
+    if (JSON.stringify(open) !== before) this.deps.kv.put(OPEN_PERMITS_KEY, open);
   }
 
   private mark(change: (p: OpenPermit) => void): void {

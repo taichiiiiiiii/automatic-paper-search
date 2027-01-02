@@ -1021,7 +1021,8 @@ rget cost | jq .
 ```
 
 - `mode`・`setting`: 今の値と、読めたか（`missing`・`valid`・`invalid`）。`off` の間は `months` が空。
-- `months`: 今月と先月。`counted_usd` が上限と比べる数（プランの $5、終わった分、取り置き、週次の仕事の分）、`settled_usd` は終わった分だけ。`would_refuse` は「`enforce` なら断っていた」数、`refused` は断った数、`oldest_held_at` は一番古い取り置きの時刻。請求額ではなく見込み。
+- `months`: 今月と先月。`counted_usd` が上限と比べる数（プランの $5、終わった分、取り置き）、`settled_usd` は終わった分だけ。`would_refuse` は「`enforce` なら断っていた」数、`refused` は断った数、`oldest_held_at` は一番古い取り置きの時刻、`cpu_unknown` は CPU を測れず全部使ったとみなした run の数（止めた run も入る）。請求額ではなく見込み。
+- 月が `{"month": …, "error": "unreadable"}` だけなら、その月の台帳が読めない。もう 1 つの月はそのまま見える。今月が読めない時、`record` なら起動は変わらないが、`enforce` なら起動が全部断られる（下の「台帳が読めない」）。
 - 503 の `cost_unavailable` は、pipeline の Worker が #1194 より前か、つながっていない。
 
 **`record` にする（☐ 承認）**
@@ -1035,7 +1036,7 @@ rget cost | jq .
 ```
 
 4. `rget cost` が `mode: "record"`・`setting: "valid"`。`invalid` なら値が違う。3 からやり直す。
-5. 遮断器を閉じ、公開しない練習を 1 本（「自動 1」の 8）。動いている間は `runs.rehearsal.held` が 1 か 2、終わった後は `settled` が 2・`held` が 0・`oldest_held_at` が `null`。
+5. 遮断器を閉じ、公開しない練習を 1 本（「自動 1」の 8）。動いている間は `runs.rehearsal.held` が 1 か 2、終わった後は `settled` が 2・`held` が 0・`oldest_held_at` が `null`・`cpu_unknown` が 0。
 
 **戻す**: 2 と同じ待ちの後、切るなら
 
@@ -1044,6 +1045,10 @@ rget cost | jq .
 ```
 
 （確認に `y`）。`enforce` から `record` へは、3 をそのまま流す。どちらも 4 で読み戻す。台帳は残り、害は無い。切っていた間に始まった run は数に入らない。
+
+**台帳が読めない（`enforce` の時）**: 直す命令は無い。**`record` に戻す**（上の「戻す」と同じ待ちの後、3 をそのまま流す）。起動はすぐ元どおりになる。台帳の値は消さずに残し、原因を調べる。UTC の次の月になれば新しい台帳で始まるが、月の初めの 30 分は前の月も読む。
+
+**断られた組も、1 日の 10 組に数える**（同じ依頼の出し直しでは増えない）。`enforce` で断りが続いた日は、`pair` の `pairs_today` も見る。
 
 **`enforce` にする前に**（別の承認が要る）: `record` で 1 か月数え、Cloudflare の請求の画面の使用量と比べる。数えた方が少なければ直すまで入れない。入れ方は 3 の `record` を `enforce` に替えるだけ。本番の Worker も #1194 の後の版であること（前の版は、枠が埋まったことを故障と数えて遮断器を開く）。
 

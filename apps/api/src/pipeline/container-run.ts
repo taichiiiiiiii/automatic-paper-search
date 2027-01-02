@@ -766,8 +766,8 @@ async function startLocked(
             gate: spec.gate !== undefined && !isCandidateGate(spec.gate),
           });
   phase("checks");
-  // #1194: the last check, and before the runId is consumed: a refused start
-  // leaves nothing behind and the same request can come again.
+  // #1194: the last check, and before the runId is consumed, so the same request
+  // can come again. (A routed pair was counted for the day before this.)
   if (permit !== undefined) {
     const worst = runCeiling({ startedAt: 0, gate: spec.gate, routed: spec.routed });
     const refusal = await permit.take(spec, worst, prior);
