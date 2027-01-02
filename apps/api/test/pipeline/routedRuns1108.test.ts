@@ -12,6 +12,7 @@ import { ROUTE_CAP_PER_MONTH } from "../../src/lib/route-ledger.js";
 import {
   PIPELINE_MAX_RUN_MS,
   PIPELINE_ROUTED_MAX_RUN_MS,
+  type PipelineInstanceSize,
   type PipelineRunSpec,
 } from "../../src/pipeline/container-env.js";
 import {
@@ -22,12 +23,14 @@ import {
   ROUTED_LEDGER_KEY,
   ROUTED_PAIRS_PER_DAY,
   ROUTED_REQUEST_TTL_MS,
+  ROUTED_SIZES,
   ROUTED_STOPS_KEY,
   ROUTED_THEME_ARGS,
   type RoutedStatus,
   routedRunIds,
 } from "../../src/pipeline/routed-runs.js";
 import { RUN_SUMMARY_SCHEMA, type RunSummary } from "../../src/pipeline/run-result.js";
+import { judgePair } from "../../src/theme-route/pair.js";
 
 vi.mock("cloudflare:workers", () => {
   class Base {
@@ -108,7 +111,7 @@ function fakeBucket() {
 type StartOptions = {
   entrypoint: string[];
   env: Record<string, string>;
-  instance: string;
+  instance: string | PipelineInstanceSize;
   enableInternet: boolean;
 };
 
@@ -269,10 +272,11 @@ const operatorSpec = (runId: string): PipelineRunSpec => ({
 // ------------------------------------------------------------ the surface
 
 describe("#1108: RoutedRuns has no URL; only the production Worker binds it", () => {
-  it("exposes start, status and stop over RPC and nothing else (no fetch)", () => {
+  it("exposes its four methods over RPC and nothing else (no fetch)", () => {
     expect(Object.getOwnPropertyNames(RoutedRuns.prototype).sort()).toEqual([
       "constructor",
       "start",
+      "startSource",
       "status",
       "stop",
     ]);
@@ -394,8 +398,17 @@ describe("#1108: the pair is fixed in the entrypoint", () => {
     const [a, v] = [w.s0.starts[0]!, w.s1.starts[0]!];
     expect(a.entrypoint.slice(5)).toEqual(["--theme", "Object Detection", ...ROUTED_THEME_ARGS]);
     expect(v.entrypoint.slice(5)).toEqual([]);
-    // #1150: only V, whose gate is CPU-bound, gets 4 vCPU
-    expect([a.instance, v.instance]).toEqual(["standard-3", "standard-4"]);
+    // #1150: only V, whose gate is CPU-bound, gets 4 vCPU; #1187: 4 GiB each
+    // (the way back, ROUTED_SIZES, is one line: both settings are pinned here)
+    expect([a.instance, v.instance]).toEqual(
+      {
+        "4gib": [
+          { vcpu: 2, memoryMib: 4096, diskMb: 16_000 },
+          { vcpu: 4, memoryMib: 4096, diskMb: 20_000 },
+        ],
+        standard: ["standard-3", "standard-4"],
+      }[ROUTED_SIZES],
+    );
     expect([a.enableInternet, v.enableInternet]).toEqual([false, false]);
     expect(a.env).toMatchObject({
       PAPERPILOT_PACER_LANE: "quick",
@@ -505,10 +518,17 @@ describe("#1108: 14 minutes for a routed run", () => {
     const w = world();
     await w.routed.start(reqOf(1));
     const perSecond = [w.s0, w.s1].map((s) => {
-      const [vcpu, gib, gb] = sizes[s.starts[0]!.instance]!;
+      const { instance } = s.starts[0]!;
+      const [vcpu, gib, gb] =
+        typeof instance === "string"
+          ? sizes[instance]!
+          : [instance.vcpu, instance.memoryMib / 1024, instance.diskMb / 1000];
       return vcpu * 0.00002 + gib * 0.0000025 + gb * 0.00000007;
     });
     const seconds = PIPELINE_ROUTED_MAX_RUN_MS / 1000;
+    // #1187: one pair at worst.
+    const pair = { "4gib": 0.12, standard: 0.146 }[ROUTED_SIZES];
+    expect(seconds * (perSecond[0]! + perSecond[1]!)).toBeLessThanOrEqual(pair);
     const month = ROUTE_CAP_PER_MONTH * seconds * (perSecond[0]! + perSecond[1]!);
     expect(ROUTE_CAP_PER_MONTH).toBe(10);
     expect(month).toBeLessThanOrEqual(1.5);
@@ -860,6 +880,93 @@ describe("#1108: A started and V did not", () => {
       reason: "failed",
     });
     expect(w.s1.starts).toHaveLength(0);
+  });
+});
+
+// ------------------------------------------------------------ A first
+
+describe("#1187: startSource starts A alone, start adds V", () => {
+  it("A first, counted once; V by the same request 90 seconds later, with its own ceiling", async () => {
+    const w = world();
+    const ids = routedRunIds(idOf(1));
+    const parts = (a: boolean, v: boolean) => ({
+      ok: true,
+      a: { run_id: ids.a, started: a },
+      v: { run_id: ids.v, started: v },
+    });
+    expect(await w.routed.startSource(reqOf(1))).toMatchObject(parts(true, false));
+    expect(await w.routed.startSource(reqOf(1))).toMatchObject(parts(false, false));
+    expect([w.s0.starts.length, w.s1.starts.length]).toEqual([1, 0]);
+    expect((await statusOf(w, 1)).v).toMatchObject({ holds: "none", busy: false, run: null });
+    vi.setSystemTime(T0 + 90_000);
+    expect(await w.routed.start(reqOf(1))).toMatchObject(parts(false, true));
+    expect(await w.routed.start(reqOf(1))).toMatchObject(parts(false, false));
+    expect([w.s0.starts.length, w.s1.starts.length]).toEqual([1, 1]);
+    expect(ledger(w)).toHaveLength(1);
+    expect(w.s0.state.alarm).toBe(T0 + 14 * MIN);
+    // V's own 14 minutes, when A can not tell it anything any more.
+    w.s1.object.verifySourceFor = async () => ({ ok: false, error: "verify_waiting" }) as never;
+    vi.setSystemTime(T0 + 90_000 + 14 * MIN);
+    await w.s1.tick();
+    expect(w.s1.state.running).toBe(false);
+    expect((await statusOf(w, 1)).v.run?.outcome).toBe("timed_out");
+  });
+
+  it("checks the same things: the body, both slots, the count, a stop", async () => {
+    const w = world();
+    expect(await w.routed.startSource(reqOf(1, { instance: "x" }))).toMatchObject({
+      error: "invalid_request",
+    });
+    await w.s1.object.start(operatorSpec("op-1"));
+    expect(await w.routed.startSource(reqOf(1))).toMatchObject({ error: "busy", slot: "shadow-1" });
+    expect(w.s0.starts).toHaveLength(0);
+    expect(ledger(w)).toEqual([]);
+
+    const x = world();
+    await x.routed.startSource(reqOf(2));
+    // Another request gets neither slot while A runs alone.
+    expect(await x.routed.start(reqOf(3))).toMatchObject({ error: "busy" });
+    expect(await x.routed.stop({ request_id: idOf(2) })).toMatchObject({
+      ok: true,
+      a: "stopped",
+      v: "not_held",
+    });
+    // V's start, late: never.
+    expect(await x.routed.start(reqOf(2))).toMatchObject({ error: "request_stopped" });
+    expect([x.s0.starts.length, x.s1.starts.length]).toEqual([1, 0]);
+  });
+
+  it("A ended first: V still starts after a good end, never after a bad one", async () => {
+    for (const [code, v] of [
+      [0, 1],
+      [137, 0],
+    ] as const) {
+      const w = world();
+      await w.routed.startSource(reqOf(1));
+      await w.s0.exit(code);
+      expect(await w.routed.start(reqOf(1))).toMatchObject(
+        v ? { ok: true, v: { started: true } } : { ok: false, error: "source_ended" },
+      );
+      expect(w.s1.starts).toHaveLength(v);
+    }
+  });
+
+  it("a run killed for memory: failed, exit code 137, its numbers in the status", async () => {
+    const w = world();
+    const { a } = routedRunIds(idOf(1));
+    await w.routed.startSource(reqOf(1));
+    const usage = { memory_peak_mib: 4096, memory_limit_mib: 4096, cpu_ms: 90_000, oom_kills: 1 };
+    await w.s0.object.recordSummary(a, { ...summary(137), timing: { usage } });
+    await w.s0.settle();
+    await w.s0.exit(137);
+    const s = await statusOf(w, 1);
+    expect(s.a.run).toMatchObject({ outcome: "failed", exitCode: 137 });
+    expect(s.a.summary?.usage).toEqual(usage);
+    expect(judgePair(s, false)).toEqual({
+      kind: "failed",
+      reason: "a_failed",
+      detail: "a_out_of_memory",
+    });
   });
 });
 

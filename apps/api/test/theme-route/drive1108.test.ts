@@ -2,6 +2,7 @@
 // Workflow's own code, cut off at every step, resumed or taken over.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VERIFY_DELAY_MS } from "../../src/theme-route/drive.js";
 import { DRIFT_SET_PATH } from "../../src/theme-route/preflight.js";
 import { createWorld, Engine, FILES, idOf, MIN, T0, THEMES, type World } from "./world.js";
 
@@ -50,7 +51,9 @@ describe("a rehearsal that passes", () => {
     });
     expect(w.a.starts).toEqual([`a-${idOf(1)}`]);
     expect(w.v.starts).toEqual([`v-${idOf(1)}`]);
-    expect(new Set(w.calls)).toEqual(new Set(["prod_publish_inspect", "start", "stop"]));
+    expect(new Set(w.calls)).toEqual(
+      new Set(["prod_publish_inspect", "startSource", "start", "stop"]),
+    );
     expect(check.mock.calls[0]![1]).toEqual({
       request_id: idOf(1),
       request_slug: "alpha-net",
@@ -86,6 +89,7 @@ describe("cut off at any step (a Worker redeploy)", () => {
     "ledger-building",
     "start-1",
     "wait-1",
+    "start-v-1",
     "wait-30",
     "check-1",
     "ledger-verified",
@@ -136,7 +140,7 @@ describe("cut off at any step (a Worker redeploy)", () => {
     expect((await w.row(1)).result).toMatchObject(
       done ? { outcome: "would_publish" } : { outcome: "would_hand_over", reason: "workflow_lost" },
     );
-    if (!done && w.calls.includes("start"))
+    if (!done && w.calls.includes("startSource"))
       expect(w.calls.lastIndexOf("terminate")).toBeLessThan(w.calls.lastIndexOf("stop"));
     // The old instance comes back all the same: it is told the row is gone.
     const calls = w.calls.length;
@@ -151,7 +155,7 @@ describe("cut off at any step (a Worker redeploy)", () => {
     await w.take(1);
     await w.drive(engine, 1, { step: "ledger-building", when: "after" });
     expect(await w.row(1)).toMatchObject({ state: "building" });
-    expect(w.calls).not.toContain("start");
+    expect(w.calls).not.toContain("startSource");
     await w.drive(engine);
     expect(w.a.starts).toHaveLength(1);
   });
@@ -170,10 +174,10 @@ describe("the row was taken over", () => {
     let sleeps = 0;
     engine.onSleep = async () => {
       sleeps += 1;
-      if (sleeps === 3) await takeOver();
+      if (sleeps === 12) await takeOver();
     };
     expect(await w.drive(engine)).toEqual({ outcome: "row_lost" });
-    expect(engine.ran.at(-1)).toBe("wait-3");
+    expect(engine.ran.at(-1)).toBe("wait-12");
     expect(w.calls).not.toContain("stop");
     expect(w.running()).toBe(2);
   });
@@ -213,6 +217,7 @@ describe("start and stop are repeated until settled", () => {
   it("V never starts: A is stopped before the row closes", async () => {
     await w.take(1);
     w.v.startErrors = Array(40).fill("starting");
+    engine.onSleep = null; // A works on
     expect(await w.drive(engine)).toMatchObject({
       outcome: "would_hand_over",
       reason: "start_failed",
@@ -255,14 +260,15 @@ describe("the pair ends badly", () => {
     await w.take(1);
     let once = false;
     engine.onSleep = () => {
-      if (once) return;
+      // #1187: both have to be there.
+      if (once || w.v.run === null) return;
       once = true;
       then();
     };
     const at = Date.now();
     const result = await w.drive(engine);
     await clean();
-    return { result, after: Date.now() - at };
+    return { result, after: Date.now() - at - VERIFY_DELAY_MS };
   };
 
   it("A was stopped: the next look ends it, with V's own reason, not `verify_marker_missing`", async () => {
@@ -295,6 +301,7 @@ describe("the pair ends badly", () => {
     await w.take(1);
     let n = 0;
     engine.onSleep = () => {
+      if (w.v.run === null) return;
       n += 1;
       if (n === 1) {
         w.a.end("exited", { candidate: { state: "written" } });
@@ -309,8 +316,8 @@ describe("the pair ends badly", () => {
   it("nothing ends: given up 15 minutes after the start", async () => {
     const { result, after } = await end(() => {});
     expect(result).toMatchObject({ reason: "timed_out", detail: "pair_deadline" });
-    expect(after).toBeGreaterThanOrEqual(15 * MIN);
-    expect(after).toBeLessThan(16 * MIN);
+    expect(after + VERIFY_DELAY_MS).toBeGreaterThanOrEqual(15 * MIN);
+    expect(after + VERIFY_DELAY_MS).toBeLessThan(16 * MIN);
   });
 
   it("the breaker opens while it waits (rehearsal 2)", async () => {
@@ -546,7 +553,7 @@ describe("preflight: ends without a Container", () => {
     await arrange();
     expect(await w.drive(engine)).toEqual({ outcome, reason, detail });
     expect([...w.a.starts, ...w.v.starts]).toEqual([]);
-    expect(w.calls).not.toContain("start");
+    expect(w.calls).not.toContain("startSource");
     expect((await w.row(1)).state).toBe("closed");
   });
 

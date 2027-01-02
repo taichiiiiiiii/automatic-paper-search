@@ -60,6 +60,7 @@ export interface FakeRun {
   startedAt: number;
   endedAt?: number;
   outcome?: Outcome;
+  exitCode?: number;
   candidate?: unknown;
   release?: unknown;
   verifyWait?: unknown;
@@ -91,7 +92,7 @@ export class FakeSlot implements RoutedSlotBackend {
         holds === "this"
           ? {
               running: this.run!.endedAt === undefined,
-              exitCode: null,
+              exitCode: this.run!.exitCode ?? null,
               run: this.run,
               summary: this.run!.summary ?? null,
               candidate: this.run!.candidate ?? { state: "pending" },
@@ -241,6 +242,8 @@ export function createWorld() {
     rehearsals: productionRehearsalBackend(ns),
     calls: [] as string[],
     logs: [] as string[],
+    /** A pipeline Worker from before #1187: no `startSource`. */
+    oldPipeline: false,
     /** Throws after the real call of this name: the answer is lost. */
     loseAnswer: null as "start" | "stop" | null,
   };
@@ -258,6 +261,11 @@ export function createWorld() {
     start: async (r) => {
       w.calls.push("start");
       return lose("start", await startRoutedPair(pairDeps(), r));
+    },
+    startSource: async (r) => {
+      if (w.oldPipeline) throw new TypeError('no method "startSource"');
+      w.calls.push("startSource");
+      return lose("start", await startRoutedPair(pairDeps(), r, "source"));
     },
     status: (r) => routedPairStatus(pairDeps(), r),
     stop: async (r) => {

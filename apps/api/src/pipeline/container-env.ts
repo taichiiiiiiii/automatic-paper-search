@@ -88,11 +88,43 @@ export const PIPELINE_INSTANCE = "standard-3" as const;
  * size per start; omitted there means `lite`, so the default is always passed
  * explicitly). An allow-list, never a free `vcpu`/`memoryMib`/`diskMb`:
  * standard-3 = 2 vCPU / 8 GiB / 16 GB against standard-1's 1/2 / 4 GiB / 8 GB.
- * #1150: standard-4 = 4 vCPU / 12 GiB / 20 GB, the size of a routed pair's V
- * (routed-runs.ts); never a default.
+ * #1150: standard-4 = 4 vCPU / 12 GiB / 20 GB; never a default.
+ * #1187: and our own names of {@link PIPELINE_CUSTOM_INSTANCES}.
  */
-export const PIPELINE_INSTANCES = ["standard-1", "standard-3", "standard-4"] as const;
+export const PIPELINE_INSTANCES = [
+  "standard-1",
+  "standard-3",
+  "standard-4",
+  "2cpu-4gib",
+  "4cpu-4gib",
+] as const;
 export type PipelineInstance = (typeof PIPELINE_INSTANCES)[number];
+
+/** A custom size, as `ctx.container.start({ instance })` takes it. */
+export interface PipelineInstanceSize {
+  vcpu: number;
+  memoryMib: number;
+  diskMb: number;
+}
+/**
+ * #1187: standard-3 and standard-4 with 4 GiB of memory: same vCPU, same disk.
+ * The `durable_object` policy takes a custom size per start; its only stated
+ * bounds are the minimums (1/16 vCPU, 256 MiB, 2 GB) and the account's maximums
+ * per instance (8 vCPU, 24 GiB, 40 GB), no CPU-to-memory ratio:
+ * developers.cloudflare.com/containers/platform/limits/#custom-instance-types
+ * and …/containers/api/durable-object-container/#start (read 2027-01-02).
+ */
+export const PIPELINE_CUSTOM_INSTANCES = {
+  "2cpu-4gib": { vcpu: 2, memoryMib: 4096, diskMb: 16_000 },
+  "4cpu-4gib": { vcpu: 4, memoryMib: 4096, diskMb: 20_000 },
+} as const satisfies Partial<Record<PipelineInstance, PipelineInstanceSize>>;
+
+/** What `container.start()` gets for a name: our own size, or Cloudflare's name. */
+export function containerInstance(name: PipelineInstance): string | PipelineInstanceSize {
+  return Object.hasOwn(PIPELINE_CUSTOM_INSTANCES, name)
+    ? { ...PIPELINE_CUSTOM_INSTANCES[name as keyof typeof PIPELINE_CUSTOM_INSTANCES] }
+    : name;
+}
 
 export function isPipelineInstance(value: unknown): value is PipelineInstance {
   return typeof value === "string" && (PIPELINE_INSTANCES as readonly string[]).includes(value);
@@ -105,8 +137,8 @@ export function isPipelineInstance(value: unknown): value is PipelineInstance {
 export const PIPELINE_MAX_RUN_MS = 90 * 60_000;
 /** #1108 (D-57-52): the ceiling of a run RoutedRuns started (`routed`), A and V
  * each. Operator runs keep {@link PIPELINE_MAX_RUN_MS}. #1150: 14 minutes, not
- * 20, since V is a standard-4: 100 pairs a month that run to it at full CPU
- * must stay under the approved $15 (routedRuns1108.test.ts computes it). */
+ * 20, since V has 4 vCPU: a month of pairs that run to it at full CPU must stay
+ * under the approved cost (routedRuns1108.test.ts computes it). */
 export const PIPELINE_ROUTED_MAX_RUN_MS = 14 * 60_000;
 
 export const PIPELINE_MAX_ARGS = 64;
