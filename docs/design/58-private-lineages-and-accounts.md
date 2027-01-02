@@ -700,6 +700,8 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 - **`users` と `lineages` は作り直さない**（欄を足すだけにする）。親の表を捨てると、確認を後回しにする設定でも、子の行まで一緒に消えうる。
 - CI で見ること: 空の DB に全部当たる、1 つ前の版のデータに当たる、当て済みのファイルが変わっていない、`DROP TABLE users`・`DROP TABLE lineages`・`REPLACE` が無い。
 
+**実装の控え（PR 1、#1195。未配備）**: 表は §5.7 の SQL のまま、`apps/accounts/migrations/` に 2 本（最初の表・管理の表）で置いた。読み方が分かれた所でどちらを採ったかは、`apps/accounts/README.md` にある。Worker の骨組み・スイッチ・配備の手順は、まだ作っていない。
+
 ### 5.9 バックアップ・復元と、退会の関係
 
 | 控え | 中身 | 期間 | 何のため |
