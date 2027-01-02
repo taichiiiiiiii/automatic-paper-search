@@ -29,6 +29,7 @@ import {
   patrolPrivate,
 } from "../../src/pipeline/private-ledger.js";
 import { PRIVATE_HOLD_MS, privatePair } from "../../src/pipeline/private-pair.js";
+import { routedSpecs } from "../../src/pipeline/routed-runs.js";
 import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
 import { createWorld } from "../theme-route/world.js";
 import { privateId, privateWorld, SHA, THEME } from "./private-world.js";
@@ -285,7 +286,7 @@ describe("#1203: the month's count", () => {
     expect(await p.ledger.state()).toMatchObject({ month: "2027-02", used: 1, today: 1 });
     // The money too: January's reservation pays for a run of February.
     await p.verify(1);
-    expect(Object.keys((p.s0.storage.get("cost-month:2027-01") as never)["rows"])).toHaveLength(4);
+    expect(p.rows("cost-month:2027-01")).toHaveLength(4);
     await p.cancel(2);
     await p.cancel(2);
     expect(p.row(2)).toEqual(given("cancelled"));
@@ -442,15 +443,14 @@ describe("#1203: the cost permit", () => {
     void p.accept(1);
     await null;
     p.evict();
+    const build = p.build(1);
     expect(p.row(1)?.state).toBe("reserving");
     expect(await p.turn(1)).toMatchObject({ go: false, why: "reserving" });
     await p.pass(16 * MIN);
     expect(p.row(1)).toEqual(given("failed", "lost"));
     // The ask that was on its way is refused when it arrives.
-    const day = "2027-01-10";
-    const kv = (p.s0.object as never)["ctx"]["storage"]["kv"];
-    expect(Object.keys((p.s0.storage.get("cost-month:2027-01") as never)["rows"])).toHaveLength(1);
-    expect(takePermit(kv, privateReserve("other", day), true, T0).ok).toBe(true);
+    expect(await p.s0.object.costReserve(build, "2027-01-10")).toMatchObject({ ok: false });
+    expect(p.rows().map((row) => row.state)).toEqual(["released"]);
   });
 
   it("closing fails: the row stays and the patrol repeats it", async () => {
@@ -516,10 +516,15 @@ describe("#1203: the two slots", () => {
       const op = { runId: "op-1", lane: "background", args: ["--theme", "x"], slot: "shadow-1" };
       expect(await p.http("start", op)).toMatchObject({ status: 409, body: { error: "busy" } });
     }
-    const { pairs_today } = (await p.routed.status({
-      request_id: visitor(7).request_id,
-    })) as never;
-    expect(pairs_today).toBe(0);
+    // Its look before a start says so, and a start that did not look is not counted.
+    const own = visitor(7);
+    const { a } = routedSpecs(own);
+    expect(await p.s0.object.startRouted(a, own)).toEqual({ ok: false, error: "busy" });
+    expect(await p.routed.status({ request_id: own.request_id })).toMatchObject({
+      pairs_today: 0,
+      a: { busy: true, holds: p.s0.record() ? "other" : "none" },
+      v: { busy: true, holds: "none" },
+    });
     await p.finish(1);
     expect(await p.routed.startSource(visitor(7))).toMatchObject({ ok: true });
   });
@@ -559,19 +564,47 @@ describe("#1203: the two slots", () => {
     expect(await p.turn(1)).toMatchObject({ go: true });
   });
 
-  it("a hold nobody gives back ends by itself; one that arrives after the stop is refused", async () => {
+  it("a hold nobody gives back ends by itself", async () => {
     const p = privateWorld();
     await p.accept(1);
     await p.turn(1);
-    const build = p.build(1);
     vi.setSystemTime(T0 + PRIVATE_HOLD_MS - 1);
     expect(await p.routed.startSource(visitor(7))).toMatchObject({ error: "busy" });
     vi.setSystemTime(T0 + PRIVATE_HOLD_MS);
     expect(await p.routed.startSource(visitor(7))).toMatchObject({ ok: true });
-    await p.routed.stop({ request_id: visitor(7).request_id });
-    await p.cancel(1);
-    expect(await p.s0.object.holdPrivate(build)).toBe(false);
     expect(PRIVATE_HOLD_MS).toBeGreaterThan(PRIVATE_BUILD_LIMIT_MS + 10 * MIN);
+  });
+
+  it("cancelled while its Container is being started: the slots stay until that is over", async () => {
+    const p = privateWorld();
+    await p.accept(1);
+    await p.turn(1);
+    let answer = (_: { ok: true }) => {};
+    vi.spyOn(p.s0.object, "costTake").mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const start = p.start(1);
+    await vi.waitFor(() => expect(p.s0.object.costTake).toHaveBeenCalled());
+    expect(await p.cancel(1)).toMatchObject({ settled: false, used: true });
+    expect([p.holds(), p.row(1)?.state]).toEqual([[true, true], "ending"]);
+    answer({ ok: true });
+    expect(await start).toEqual({ ok: true });
+    expect(p.s0.state.running).toBe(true);
+    await p.pass(5 * MIN);
+    expect([p.s0.state.running, p.holds()]).toEqual([false, [false, false]]);
+    expect(p.row(1)).toEqual(used("cancelled"));
+  });
+
+  it("a hold that arrives after the stop is refused", async () => {
+    const p = privateWorld();
+    await p.accept(1);
+    await p.turn(1);
+    const build = p.build(1);
+    await p.cancel(1);
+    for (const s of [p.s0, p.s1]) expect(await s.object.holdPrivate(build)).toBe(false);
+    expect(p.holds()).toEqual([false, false]);
   });
 
   it("without its hold a private run does not start", async () => {
@@ -756,7 +789,11 @@ describe("#1203: the patrol", () => {
       settle: true,
       prune: true,
     };
-    await patrolPrivate(hands, () => {});
+    const said: string[] = [];
+    hands.settle.mockRejectedValueOnce(new Error(THEME));
+    await patrolPrivate(hands, (line) => said.push(line));
+    expect(said).toEqual(["private ledger: patrol 1 due, 1 not settled"]);
+    expect(hands.prune).toHaveBeenCalledOnce();
     expect(Object.keys(only).sort()).toEqual(Object.keys(hands).sort());
     expect(hands.giveUp).toHaveBeenCalledWith(privateId(1), "lost");
   });

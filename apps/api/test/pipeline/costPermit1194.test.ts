@@ -7,7 +7,6 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PipelineRunSpec } from "../../src/pipeline/container-env.js";
-import type { PipelineRunRecord } from "../../src/pipeline/container-run.js";
 import {
   COST_MONTH_PREFIX,
   OPEN_PERMITS_KEY,
