@@ -129,6 +129,8 @@ describe("when V starts", () => {
     engine.onSleep = endA(35_000, "unknown");
     expect(await w.drive(engine)).toMatchObject({ reason: "a_failed", detail: "a_unknown" });
     expect(w.v.starts).toEqual([]);
+    // Not even asked: the pipeline would refuse it too.
+    expect(w.calls).not.toContain("start");
   });
 
   it("A dies between the last look and V's start: A's own reason, not V's", async () => {
