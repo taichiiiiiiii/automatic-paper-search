@@ -607,7 +607,10 @@ jobs:
           csmoke "--candidate --prefetch --private" private
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' cand-smoke/private.log
           test "$(jq -c '[.tree, .files_sha256, .gates, .base]' cand-smoke/private.json)" = "$(jq -c '[.tree, .files_sha256, .gates, .base]' cand-smoke/paired.json)"
-          grep -F "PAPERPILOT_PRIVATE_RESULT {\"image_commit\":\"$tip\",\"files\":[\"data/published/themes/chain-of-thought-prompting/lineage.json\"],\"objects\":1,\"release\":false}" cand-smoke/private.log
+          # the theme's directory in the gated tree (it replaces a theme of T, so T's side files too)
+          files="$(git ls-files data/published/themes/chain-of-thought-prompting | jq -Rsc 'split("\n") | map(select(. != "")) | sort')"
+          sed -n 's/^PAPERPILOT_PRIVATE_RESULT //p' cand-smoke/private.log | tee /dev/stderr \
+            | jq -e --arg tip "$tip" --argjson files "$files" '.image_commit == $tip and (.files | sort) == $files and .objects == ($files | length) and .release == false'
           echo "== (12) the private form on another commit than the image's"
           image_tip="$tip"
           tip="$(git -c user.name=ci -c user.email=ci@example.invalid commit-tree 'HEAD^{tree}' -p HEAD -m other)"
