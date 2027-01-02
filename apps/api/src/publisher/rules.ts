@@ -887,6 +887,29 @@ function setRequestStatus(
 export const PROOF_REFUSAL_RE =
   /^prod_publish:(?:verify_(?!request_(?:expired|failed)(?::|$))|verdict_|object_|gate_|aggregate_|(?:manifest_invalid|replay_release|too_large|parent_is_not_base_tip|bad_verify_provenance|container_verdict_unprotected|allow_list|ref_guard|version_changed|release_drops_file)(?::|$))/;
 
+/**
+ * V's records the pipeline DO writes last (the run manifest through
+ * `ctx.waitUntil` after the summary) are not there: late, or never written.
+ * Not two records that do not fit. A publish job that came a little early hands
+ * the item back (`retry`, 3 attempts) instead of failing the request, and the
+ * check alone (theme-route/drive.ts) is made again (#1162).
+ */
+export const PROVENANCE_RETRY_CODES: ReadonlySet<string> = new Set([
+  "manifest_missing",
+  "verify_run_manifest_missing",
+  "verdict_missing",
+]);
+
+/**
+ * #1108: this failure alone opens the theme route's breaker. #1162: a record
+ * that is not there does not (three hand-overs in a row still do); the operator
+ * is told of it as of the others.
+ */
+export function opensBreaker(failure: string): boolean {
+  const code = failure.replace(/^prod_publish:/, "").replace(/:.*$/, "");
+  return PROOF_REFUSAL_RE.test(failure) && !PROVENANCE_RETRY_CODES.has(code);
+}
+
 /** #1108: this end calls no operator: GitHub builds the theme next. */
 function goesOn(
   s: PublisherState,

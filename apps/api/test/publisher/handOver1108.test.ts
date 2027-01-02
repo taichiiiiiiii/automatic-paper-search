@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fromRows, Publisher } from "../../src/durable/publisher-object.js";
-import { PROOF_REFUSAL_RE } from "../../src/publisher/rules.js";
+import { opensBreaker, PROOF_REFUSAL_RE } from "../../src/publisher/rules.js";
 import { memoryState } from "./harness.js";
 
 const T0 = Date.parse("2027-02-01T09:00:00Z");
@@ -145,6 +145,22 @@ describe.each([true, false])("a failure of a request with the mark: %s", (marked
       ...(gate ? { failure: { slug: "alpha", gate } } : {}),
     });
   };
+  it.each(["verify_run_manifest_missing", "verdict_missing"])(
+    "%s, three times: told once in any case, and no reason to open the breaker (#1162)",
+    async (code) => {
+      await add();
+      for (let i = 0; i < 3; i += 1) await retry(`prod_publish:${code}`);
+      expect(state().requests["r-1"]).toMatchObject({
+        status: "failed",
+        ...(marked ? { failure: `prod_publish:${code}:attempts_exhausted` } : {}),
+      });
+      expect(
+        Object.keys(state().daily_findings).filter((k) => k.includes("prod_request_failed")),
+      ).toHaveLength(1);
+      expect(kinds().filter((k) => k === "job_failed")).toHaveLength(1);
+      expect(opensBreaker(`prod_publish:${code}:attempts_exhausted`)).toBe(false);
+    },
+  );
   it("the tries are used up: the last code is kept, and decides", async () => {
     await add();
     await retry("prod_publish:github_502");
@@ -278,6 +294,14 @@ describe("every refusal of rules.ts is on one side: told at once, or not (L1)", 
     const told = (code: string) => PROOF_REFUSAL_RE.test(`prod_publish:${code}${end}`);
     expect(TOLD.filter((c) => !told(c))).toEqual([]);
     expect(NOT_TOLD.filter(told)).toEqual([]);
+    // #1162: all of them open the breaker but a record that is not there.
+    const opens = (code: string) => opensBreaker(`prod_publish:${code}${end}`);
+    expect(TOLD.filter((c) => !opens(c))).toEqual([]);
+    expect(NOT_TOLD.filter(opens)).toEqual([]);
+    for (const c of ["verdict_invalid", "verdict_missing_by_hand", "verify_marker_missing"])
+      expect([told(c), opens(c)]).toEqual([true, true]);
+    for (const c of ["verdict_missing", "verify_run_manifest_missing"])
+      expect([told(c), opens(c)]).toEqual([true, false]);
     // A longer code is another code.
     expect(told("version_changed_by_hand")).toBe(false);
   });

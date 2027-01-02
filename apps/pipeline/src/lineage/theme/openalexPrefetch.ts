@@ -186,7 +186,8 @@ class Run implements OpenAlexChainRun {
   private seq = 0;
   /** URLs answered 200 in this phase (the gate memoises them). */
   private readonly served200 = new Set<string>();
-  /** URLs the walk is fetching itself right now. */
+  /** URLs whose answer the walk is waiting for right now (its own request, or
+   * a read-ahead it has taken): a chain does not send them again (#1162). */
   private readonly live = new Map<string, number>();
   /** #1152 (chains only): a 429 was answered; the walk must judge it first. */
   private refused = false;
@@ -394,22 +395,30 @@ class Run implements OpenAlexChainRun {
       return this.sendLive(url, init);
     }
     this.stats.used += 1;
-    this.pump();
-    const s = await e.settled;
-    if (!s.ok) throw s.error;
-    const resp = s.resp as HttpResponseLike;
-    if (resp.status === 200) this.served200.add(url);
-    return resp;
+    return this.whileLive(url, async () => {
+      this.pump();
+      const s = await e.settled;
+      if (!s.ok) throw s.error;
+      const resp = s.resp as HttpResponseLike;
+      if (resp.status === 200) this.served200.add(url);
+      return resp;
+    });
   }
 
-  private async sendLive(url: string, init: FetchInit): Promise<HttpResponseLike> {
-    this.live.set(url, (this.live.get(url) ?? 0) + 1);
-    try {
+  private sendLive(url: string, init: FetchInit): Promise<HttpResponseLike> {
+    return this.whileLive(url, async () => {
       const resp = await this.raw(url, init);
       if (resp.status === 200) this.served200.add(url);
       // Every host's requests pass here; S2's 429s say nothing about OpenAlex.
       if (this.strict && isOpenAlexUrl(url)) this.noteAnswer({ ok: true, resp });
       return resp;
+    });
+  }
+
+  private async whileLive<T>(url: string, read: () => Promise<T>): Promise<T> {
+    this.live.set(url, (this.live.get(url) ?? 0) + 1);
+    try {
+      return await read();
     } finally {
       const n = (this.live.get(url) ?? 1) - 1;
       if (n <= 0) this.live.delete(url);

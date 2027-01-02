@@ -45,6 +45,7 @@ function tmp(prefix: string): string {
   return d;
 }
 afterEach(() => {
+  twins = false;
   vi.useRealTimers();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -88,11 +89,14 @@ const arxivOf = (n: number): string =>
     ? `2401.0000${n}`
     : `18${String((n % 12) + 1).padStart(2, "0")}.${String(n).padStart(5, "0")}`;
 const surveyDoi = (n: number): string => `10.1145/survey.${n}`;
+/** #1162: survey 2 is survey 1 under a second record: the same lists. */
+let twins = false;
+const listOf = (n: number): number => (twins && n === 2 ? 1 : n);
 const s2Refs = (n: number): number[] =>
-  Array.from({ length: 90 }, (_, i) => 1000 + (n - 1) * 60 + i);
+  Array.from({ length: 90 }, (_, i) => 1000 + (listOf(n) - 1) * 60 + i);
 const oaRefs = (n: number): number[] =>
   n < 1000
-    ? Array.from({ length: 120 }, (_, i) => 1000 + (n - 1) * 60 + i)
+    ? Array.from({ length: 120 }, (_, i) => 1000 + (listOf(n) - 1) * 60 + i)
     : Array.from({ length: n % 5 }, (_, i) => n - 1 - i).filter((m) => m >= 1000);
 
 function work(n: number): Record<string, unknown> {
@@ -591,6 +595,23 @@ describe("seeds overlap (#1152): same answers, same build", () => {
       expectSameRequests(on, off);
       expect(new Set(on.s2.map(surveyOfS2)).size).toBe(surveys);
     }
+  }, 60_000);
+
+  it("two surveys with the same lists: no page is sent twice (#1162)", async () => {
+    twins = true;
+    let read = 0;
+    for (const latency of [1, 2, 3, 4, 5, 6]) {
+      const off = await build(false, { latency });
+      const on = await build(true, { latency });
+      expectSameOutcome(on, off);
+      expect(on.s2).toEqual(off.s2);
+      expect(new Set(off.openalex).size).toBe(off.openalex.length);
+      // A page the walk was waiting for used to go out again for survey 2.
+      expect([...on.openalex].sort()).toEqual([...off.openalex].sort());
+      expect(on.overlapLine).toMatch(/ wasted=0 /);
+      read += Number(/ used=(\d+) /.exec(on.overlapLine ?? "")?.[1]);
+    }
+    expect(read).toBeGreaterThan(0);
   }, 60_000);
 
   it("cached lists ask S2 for nothing, and a partly warm cache keeps the order", async () => {

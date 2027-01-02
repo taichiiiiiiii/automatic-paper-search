@@ -180,7 +180,7 @@ describe("the row was taken over", () => {
 
   it.each([
     ["dry_run", "ledger-verified"],
-    ["manifest_missing", "stop-1"],
+    ["verdict_invalid", "stop-1"],
   ])("during the check (%s): %s is refused, nothing is stopped", async (error, step) => {
     await w.take(1);
     check.mockImplementation(async () => {
@@ -340,10 +340,25 @@ describe("the check", () => {
     expect(await w.drive(engine)).toMatchObject({ outcome: "would_publish" });
     expect(check).toHaveBeenCalledTimes(4);
   });
+  it.each(["manifest_missing", "verify_run_manifest_missing", "verdict_missing"])(
+    "%s: V's record may come a little late, so it is looked at again (#1162)",
+    async (error) => {
+      await w.take(1);
+      answers(error);
+      const began = Date.now();
+      expect(await w.drive(engine)).toMatchObject({ outcome: "would_publish" });
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(engine.ran).toContain("check-2");
+      expect(Date.now() - began).toBeGreaterThanOrEqual(MIN);
+      await clean();
+    },
+  );
   it.each([
     [["busy", "busy", "busy", "busy"], "would_hand_over", "publisher_busy"],
     [["not_fast_forward"], "would_hand_over", "not_fast_forward"],
-    [["manifest_missing"], "would_hand_over", "check_failed"],
+    [Array(4).fill("manifest_missing"), "would_hand_over", "check_failed"],
+    [Array(4).fill("verdict_missing"), "would_hand_over", "check_failed"],
+    [["verdict_invalid"], "would_hand_over", "check_failed"],
     [["theme_not_new"], "would_refuse", "theme_not_new"],
     [["theme_alias_published"], "would_refuse", "theme_alias_published"],
     [["theme_suppressed"], "would_refuse", "theme_suppressed"],

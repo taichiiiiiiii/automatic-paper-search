@@ -133,6 +133,25 @@ describe("a held canary (§19.9.8 condition 1)", () => {
     await w.patrolUntilDone();
     await sound("visible");
   });
+  it("V's verdict comes one look late: checked again, then held as usual (#1162)", async () => {
+    await w.take(1, CANARY);
+    const { settle } = w;
+    let late: [string, string] | null = null;
+    w.settle = async () => {
+      await settle();
+      const key = [...w.shadow.data.keys()].find((k) => k.endsWith("/gate.json"));
+      if (late === null && key !== undefined) {
+        late = [key, w.shadow.data.get(key)!];
+        w.shadow.data.delete(key);
+      } else if (late !== null && engine.ran.includes("check-1")) w.shadow.data.set(...late);
+    };
+    whenHeld("hold-2", () => release());
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(engine.ran).toContain("check-2");
+    expect(engine.ran).not.toContain("check-3");
+    await sound("visible");
+    expect(w.builds()).toEqual([]);
+  });
   it("the breaker ends the wait", async () => {
     await w.take(1, CANARY);
     whenHeld("hold-2", () => w.ledger("breaker_open", { reason: "x" }));
@@ -872,6 +891,36 @@ describe("the end of the Publisher's request", () => {
     expect(w.publishes()).toBe(1);
     expect(w.builds()).toHaveLength(1);
   });
+  it.each([
+    ["gate.json", "verdict_missing"],
+    ["manifest.json", "verify_run_manifest_missing"],
+  ])(
+    "V's %s never came: GitHub's turn and one finding, the breaker stays closed (#1162)",
+    async (file, code) => {
+      await w.take();
+      await w.drive(engine, { step: "ledger-applying", when: "after" });
+      const key = [...w.shadow.data.keys()].find(
+        (k) => k.startsWith("shadow/") && k.endsWith(`/${file}`),
+      )!;
+      w.shadow.data.delete(key);
+      await w.drive(engine);
+      expect(w.ops.filter((o) => o === "claim_request")).toHaveLength(3);
+      expect(await w.row()).toMatchObject({
+        state: "github:sent",
+        handoff: { from: "applying", reason: "publish_failed", detail: code, publisher: "failed" },
+      });
+      expect((await w.ledger("breaker")).body.breaker).toBe("closed");
+      const findings = w.publisherState().daily_findings;
+      expect(Object.keys(findings).filter((k) => k.includes("prod_request_failed"))).toHaveLength(
+        1,
+      );
+      await w.patrolUntilDone();
+      expect(await state()).toBe("visible");
+      expect(w.publishes()).toBe(1);
+      expect(w.builds()).toHaveLength(1);
+      expect((await w.ledger("breaker")).body.breaker).toBe("closed");
+    },
+  );
 });
 
 describe("after it is on the site", () => {
