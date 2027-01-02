@@ -26,6 +26,7 @@ export interface AdministratorCopy {
     key_version: number;
     created_at: number;
   }>;
+  copied_at: number;
 }
 
 /** Run before the restore: afterwards today's administrators may be unknown. */
@@ -34,6 +35,7 @@ export async function copyAdministrators(db: Db): Promise<AdministratorCopy[]> {
     q(
       db,
       `SELECT id, account_no, display_name, notice_version, created_at, last_login_month,
+         unixepoch() AS copied_at,
          (SELECT json_group_array(json_object('provider', provider, 'subject_hash', subject_hash,
             'key_version', key_version, 'created_at', created_at))
           FROM identities WHERE user_id = users.id) AS identities
@@ -44,6 +46,20 @@ export async function copyAdministrators(db: Db): Promise<AdministratorCopy[]> {
     ...a,
     identities: JSON.parse(a.identities) as AdministratorCopy["identities"],
   }));
+}
+
+/**
+ * A restore can go back to before a key was registered. Without it, whatever
+ * was copied under that key would be written and match nobody: a suspended
+ * person would sign in as free.
+ */
+async function needHashKeys(db: Db, versions: readonly number[]): Promise<void> {
+  const newest = await first<{ version: number | null }>(
+    q(db, "SELECT max(key_version) AS version FROM hash_keys"),
+  );
+  if (versions.some((v) => v > (newest?.version ?? 0))) {
+    throw new RangeError("register the newer hash keys first");
+  }
 }
 
 /** Gives the accounts their sign-in methods, except those another account has. */
@@ -83,13 +99,18 @@ export async function recreateAdministrator(
   if (!ACCOUNT_NO.test(a.account_no)) throw new RangeError("account number");
   if (a.account_no !== input.confirmAccountNo) throw new RangeError("the two numbers differ");
   if (a.identities.length === 0) throw new RangeError("the copy has no sign-in method");
+  const reason = approvedReason(input);
+  await needHashKeys(
+    db,
+    a.identities.map((i) => i.key_version),
+  );
   const [made] = await batch(db, [
     q(
       db,
       `INSERT INTO admin_audit (at, actor, action, target, reason, result)
        SELECT unixepoch(), 'operator', 'recreate_account', :accountNo, :reason, 'ok'
        WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = :id) RETURNING seq`,
-      { id: a.id, accountNo: a.account_no, reason: approvedReason(input) },
+      { id: a.id, accountNo: a.account_no, reason },
     ),
     q(
       db,
@@ -184,6 +205,13 @@ function finalStates(log: readonly LogRow[]): FinalStates {
   };
 }
 
+/** The row of `settings`, as copied before the restore. No log has its changes. */
+export interface SettingsCopy {
+  accepting: number;
+  month_cap: number;
+  default_user_limit: number;
+}
+
 /** How many of each are not as they should be. All 0: the replay is complete. */
 export interface ReplayCheck {
   peopleBack: number;
@@ -195,6 +223,7 @@ export interface ReplayCheck {
   blocksWrong: number;
   resultsWrong: number;
   itemsWrong: number;
+  settingsWrong: number;
   /** Sessions, half-done checks, passkeys, codes and view permits. */
   credentialsLeft: number;
 }
@@ -223,6 +252,7 @@ export async function replayRestoreLog(
   input: {
     administrators: readonly AdministratorCopy[];
     log: readonly LogRow[];
+    settings: SettingsCopy;
     /** The copy of `blocks`: keeps the 12 months after leaving from starting again. */
     blocks?: ReadonlyArray<{ provider: string; subject_hash: string; updated_at: number }>;
   } & Approval,
@@ -235,6 +265,14 @@ export async function replayRestoreLog(
   if (ids.some((id) => final.users.includes(id))) {
     throw new RangeError("the log says that one of these administrators left");
   }
+  const lost = log.filter((row) => row.kind === "role_removed");
+  if (administrators.some((a) => lost.some((l) => l.target_id === a.id && l.at >= a.copied_at))) {
+    throw new RangeError("one of these administrators lost the role after the copy was made");
+  }
+  await needHashKeys(db, [
+    ...final.blocks.map((b) => b.key_version),
+    ...administrators.flatMap((a) => a.identities.map((i) => i.key_version)),
+  ]);
   const admins = JSON.stringify(ids);
   const ready = await first<{ n: number }>(
     q(db, "SELECT count(*) AS n FROM users WHERE id IN (SELECT value FROM json_each(:admins))", {
@@ -248,6 +286,8 @@ export async function replayRestoreLog(
   const results = JSON.stringify(final.results);
   const blocks = JSON.stringify(final.blocks);
   const items = JSON.stringify(final.items);
+  const { accepting, month_cap, default_user_limit } = input.settings;
+  const settings = { accepting, monthCap: month_cap, userLimit: default_user_limit };
 
   const setBlocks = (which: string) =>
     q(
@@ -279,6 +319,15 @@ export async function replayRestoreLog(
       WHERE u.role = 'admin' AND i.provider = n.provider AND i.subject_hash = n.subject_hash))`),
     q(
       db,
+      `INSERT INTO admin_audit (at, actor, action, target, reason, before, after, result)
+       SELECT unixepoch(), 'operator', 'role', account_no, :reason, role,
+         CASE role WHEN 'admin' THEN 'user' ELSE 'admin' END, 'ok'
+       FROM users
+       WHERE (role = 'admin') <> (id IN (SELECT value FROM json_each(:admins))) ORDER BY id`,
+      { reason, admins },
+    ),
+    q(
+      db,
       `UPDATE users SET role = 'admin'
        WHERE role <> 'admin' AND id IN (SELECT value FROM json_each(:admins))`,
       { admins },
@@ -301,10 +350,11 @@ export async function replayRestoreLog(
     q(db, "DELETE FROM users WHERE id IN (SELECT value FROM json_each(:users))", { users }),
     // Free now, if an earlier account of the same person had it.
     attachIdentities(db, administrators),
-    // Deleting a person began their 12 months today.
+    // Deleting a person began their 12 months today. The copy has the real day,
+    // later than the restored one if they came back and left again.
     q(
       db,
-      `UPDATE blocks SET updated_at = min(blocks.updated_at, c.updated_at)
+      `UPDATE blocks SET updated_at = c.updated_at
        FROM (SELECT json_extract(value, '$.provider') AS provider,
            json_extract(value, '$.subject_hash') AS subject_hash,
            json_extract(value, '$.updated_at') AS updated_at FROM json_each(:copy)) c
@@ -336,6 +386,12 @@ export async function replayRestoreLog(
            AND b.lifted_at IS NULL)`,
       { items },
     ),
+    q(
+      db,
+      `UPDATE settings SET accepting = :accepting, month_cap = :monthCap,
+         default_user_limit = :userLimit`,
+      settings,
+    ),
 
     q(
       db,
@@ -360,11 +416,56 @@ export async function replayRestoreLog(
          (SELECT count(*) FROM (${ITEMS}) n WHERE (n.lifted_at IS NULL) <> EXISTS (
             SELECT 1 FROM item_blocks b WHERE b.item_key = n.item_key AND b.scope = n.scope
               AND b.ref = n.ref AND b.lifted_at IS NULL)) AS itemsWrong,
+         (SELECT count(*) <> 1 FROM settings WHERE accepting = :accepting
+            AND month_cap = :monthCap AND default_user_limit = :userLimit) AS settingsWrong,
          ${CREDENTIALS.map((t) => `(SELECT count(*) FROM ${t})`).join(" + ")} AS credentialsLeft`,
-      { users, lineages, admins, blocks, results, items },
+      { users, lineages, admins, blocks, results, items, ...settings },
     ),
   ]);
   return done.at(-1)?.[0] as unknown as ReplayCheck;
+}
+
+/** A row of `charges`, as copied before the restore. */
+export interface ChargeCopy {
+  id: string;
+  provider: string;
+  subject_hash: string;
+  key_version: number;
+  month: string;
+  kind: string;
+  state: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * Makes the counts what the copy says. First the rows that are there, then the
+ * missing ones: the table refuses an upsert, because its guard against REPLACE
+ * sees only an INSERT with a number that is taken. A copy older than the
+ * restored moment is refused by the table where it would undo something.
+ */
+export async function restoreCharges(db: Db, copy: readonly ChargeCopy[]): Promise<void> {
+  await needHashKeys(
+    db,
+    copy.map((c) => c.key_version),
+  );
+  const values = { copy: JSON.stringify(copy) };
+  await batch(db, [
+    q(
+      db,
+      `UPDATE charges SET subject_hash = c.subject_hash, key_version = c.key_version,
+         state = c.state, created_at = c.created_at, updated_at = c.updated_at
+       FROM (${CHARGES}) c WHERE charges.id = c.id`,
+      values,
+    ),
+    q(
+      db,
+      `INSERT INTO charges (${CHARGE_COLUMNS.join(", ")})
+       SELECT ${CHARGE_COLUMNS.map((c) => `c.${c}`).join(", ")} FROM (${CHARGES}) c
+       WHERE NOT EXISTS (SELECT 1 FROM charges WHERE id = c.id)`,
+      values,
+    ),
+  ]);
 }
 
 /** A JSON list of objects as a table with these columns. */
@@ -380,3 +481,15 @@ const BLOCKS = table("blocks", [
 ]);
 const RESULTS = table("results", ["id", "state"]);
 const ITEMS = table("items", ["item_key", "scope", "ref", "lifted_at"]);
+const CHARGE_COLUMNS = [
+  "id",
+  "provider",
+  "subject_hash",
+  "key_version",
+  "month",
+  "kind",
+  "state",
+  "created_at",
+  "updated_at",
+];
+const CHARGES = table("copy", CHARGE_COLUMNS);

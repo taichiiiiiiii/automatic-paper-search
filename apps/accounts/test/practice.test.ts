@@ -3,6 +3,7 @@ import { shareLogin } from "./support/login.js";
 import {
   assertPractice,
   assertSameDatabase,
+  childEnv,
   PRACTICE,
   practiceConfig,
 } from "./support/practice.js";
@@ -36,6 +37,30 @@ describe("the real database the tests may empty", () => {
     shareLogin(env, ask);
     expect([env.CLOUDFLARE_API_TOKEN, asked]).toEqual(["made-up", 1]);
     expect(() => shareLogin({}, () => '{"key":"made-up"}')).toThrow("wrangler gave no token");
+  });
+
+  it("leaves the token in no log file and no error", () => {
+    expect(childEnv({ WRANGLER_WRITE_LOGS: "true", A: "b" })).toMatchObject({
+      WRANGLER_WRITE_LOGS: "false",
+      A: "b",
+    });
+    const failures = [
+      () => {
+        throw Object.assign(new Error("made-up"), { stdout: '{"token":"made-up"}' });
+      },
+      () => "made-up, not JSON",
+    ];
+    for (const ask of failures) {
+      let error: unknown;
+      try {
+        shareLogin({}, ask);
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toMatchObject({ message: "wrangler gave no token" });
+      expect(Object.getOwnPropertyNames(error).sort()).toEqual(["message", "stack"]);
+      expect((error as Error).stack).not.toContain("made-up");
+    }
   });
 
   it("has both the ID and the name in the account", () => {

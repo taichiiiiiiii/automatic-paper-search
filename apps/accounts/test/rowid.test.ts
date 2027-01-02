@@ -133,7 +133,12 @@ const OPEN = [
   "INSERT result_items (result_id, item_key)",
   "INSERT settings (only_row)",
   "UPDATE hash_keys (key_version)",
-];
+  ...["rowid", "_rowid_", "oid"].flatMap((name) => [
+    `INSERT hash_keys (${name})`,
+    `INSERT settings (${name})`,
+    `UPDATE hash_keys (${name})`,
+  ]),
+].sort();
 
 const literal = (v: string | number | null) => (typeof v === "string" ? `'${v}'` : String(v));
 const insert = (table: string, cells: Cells, verb = "INSERT") =>
@@ -158,6 +163,8 @@ interface Key {
   columns: string[];
   /** A partial index covers open requests only. */
   partial: boolean;
+  /** The column that is the row number, if the table names it. */
+  number?: string;
 }
 
 async function keysOf(db: Db): Promise<Key[]> {
@@ -181,18 +188,24 @@ async function keysOf(db: Db): Promise<Key[]> {
     );
     if (/WITHOUT ROWID/.test(String(made?.sql))) continue;
     const number = /(\w+)\s+INTEGER PRIMARY KEY/.exec(String(made?.sql))?.[1];
-    keys.push({ table, columns: [number ?? "rowid"], partial: false });
+    // The row number answers to these names too, whatever the column is called.
+    for (const name of [...(number ? [number] : []), "rowid", "_rowid_", "oid"]) {
+      keys.push({ table, columns: [name], partial: false, number });
+    }
   }
   return keys;
 }
 
 /** The statements that take row 1's key, by name. */
-function attacks({ table, columns, partial }: Key): Array<[string, string]> {
+function attacks({ table, columns, partial, number }: Key): Array<[string, string]> {
   const row = ROWS[table] as (n: number) => Cells;
-  const taken = { rowid: 1, ...row(1) } as Cells;
+  const first = (number && row(1)[number]) || 1;
+  const taken = { rowid: first, _rowid_: first, oid: first, ...row(1) } as Cells;
   const theirs = Object.fromEntries(columns.map((c) => [c, taken[c] as string | number]));
   const name = `${table} (${columns.join(", ")})`;
-  const fresh = { ...row(3), ...(partial ? { state: "waiting" } : {}), ...theirs };
+  const fresh: Cells = { ...row(3), ...(partial ? { state: "waiting" } : {}) };
+  if (number) delete fresh[number];
+  Object.assign(fresh, theirs);
   const own = Object.entries(row(2))[0] as [string, string | number];
   const key = table === "blocks" || table === "identities" ? "subject_hash = 'h2'" : null;
   const sets = Object.entries(theirs).map(([c, v]) => `${c} = ${literal(v)}`);
@@ -251,6 +264,8 @@ describe("REPLACE cannot take the place of somebody else's row", () => {
         "INSERT requests (lineage_id)",
         "INSERT deletions (seq)",
         "INSERT item_blocks (seq)",
+        "UPDATE deletions (rowid)",
+        "UPDATE item_blocks (oid)",
         "INSERT sessions (rowid)",
         "INSERT results (manifest_key)",
         "INSERT admin_passkeys (rowid)",
@@ -271,6 +286,8 @@ describe("REPLACE cannot take the place of somebody else's row", () => {
       "subject_hash = 'h2'",
       "subject_hash = 'h2', key_version = 0",
       "key_version = 0",
+      // Nobody registered a third key, so nobody's hash can come from it.
+      "subject_hash = 'h2', key_version = 3",
     ]) {
       await expect(set(what), what).rejects.toThrow(/row_key_is_fixed/);
     }
@@ -284,6 +301,40 @@ describe("REPLACE cannot take the place of somebody else's row", () => {
     for (const state of ["held", "spent", "refunded"]) {
       await expect(set(`state = '${state}'`), state).rejects.toThrow(/charge_is_released/);
     }
+  });
+
+  it("an item is stopped once per request, and a lifted stop stays as it was", async () => {
+    const db = await seeded();
+    const stop = (more: Cells = {}) =>
+      sql(
+        db,
+        insert("item_blocks", { item_key: "p", scope: "all", ref: "r", created_at: 1, ...more }),
+      );
+    const change = (what: string) =>
+      sql(db, `UPDATE item_blocks SET ${what} WHERE item_key = 'p' AND seq = 3`);
+    await stop();
+    await expect(stop()).rejects.toThrow(/row_exists/);
+    // The log would end with a lift, while the first one still holds.
+    await expect(stop({ lifted_at: 5 })).rejects.toThrow(/row_exists/);
+    await stop({ ref: "r2" });
+    await stop({ scope: "quote" });
+    for (const what of ["item_key = 'q'", "scope = 'quote'", "ref = 'r3'", "rowid = 9"]) {
+      await expect(change(what), what).rejects.toThrow(/row_key_is_fixed/);
+    }
+    await change("lifted_at = 5");
+    await stop();
+    for (const what of ["lifted_at = NULL", "lifted_at = 6"]) {
+      await expect(change(what), what).rejects.toThrow(/row_key_is_fixed/);
+    }
+    expect(
+      await sql(
+        db,
+        "SELECT seq, lifted_at FROM item_blocks WHERE item_key = 'p' AND ref = 'r' AND scope = 'all' ORDER BY seq",
+      ),
+    ).toEqual([
+      { seq: 3, lifted_at: 5 },
+      { seq: 6, lifted_at: null },
+    ]);
   });
 
   it("nor does it drop a person's own lineage without a trace", async () => {

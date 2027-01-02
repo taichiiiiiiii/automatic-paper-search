@@ -16,16 +16,25 @@ CREATE TRIGGER request_owner_fixed BEFORE UPDATE OF id, lineage_id, user_id ON r
 WHEN NEW.id <> OLD.id OR NEW.lineage_id <> OLD.lineage_id OR NEW.user_id <> OLD.user_id
 BEGIN SELECT RAISE(ABORT, 'request_owner_is_fixed'); END;
 
--- 復元の控えと、止める一覧
+-- 復元の控えと、止める一覧。seq は rowid・_rowid_・oid の名前でも書けて、その時 UPDATE OF seq は動かない。
+-- だから全部の UPDATE で見る
 CREATE TRIGGER deletions_no_replace BEFORE INSERT ON deletions
 WHEN EXISTS (SELECT 1 FROM deletions WHERE seq = NEW.seq)
 BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
-CREATE TRIGGER deletions_seq_fixed BEFORE UPDATE OF seq ON deletions WHEN NEW.seq <> OLD.seq
+CREATE TRIGGER deletions_seq_fixed BEFORE UPDATE ON deletions WHEN NEW.seq <> OLD.seq
 BEGIN SELECT RAISE(ABORT, 'row_key_is_fixed'); END;
 CREATE TRIGGER item_block_no_replace BEFORE INSERT ON item_blocks
 WHEN EXISTS (SELECT 1 FROM item_blocks WHERE seq = NEW.seq)
 BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
-CREATE TRIGGER item_block_seq_fixed BEFORE UPDATE OF seq ON item_blocks WHEN NEW.seq <> OLD.seq
+-- 控えには行の番号が無い。同じ論文・範囲・受付の番号で効いている止めは 1 つだけにし、その間は行を足さず、
+-- 解いた行は変えない。控えの最後の値が、いつも今の状態になる。もう一度止める時は新しい行を足す
+CREATE TRIGGER item_block_one_active BEFORE INSERT ON item_blocks WHEN EXISTS (
+  SELECT 1 FROM item_blocks WHERE item_key = NEW.item_key AND scope = NEW.scope AND ref = NEW.ref
+    AND lifted_at IS NULL)
+BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
+CREATE TRIGGER item_block_key_fixed BEFORE UPDATE ON item_blocks
+WHEN NEW.seq <> OLD.seq OR NEW.item_key <> OLD.item_key OR NEW.scope <> OLD.scope OR NEW.ref <> OLD.ref
+  OR (OLD.lifted_at IS NOT NULL AND NEW.lifted_at IS NOT OLD.lifted_at)
 BEGIN SELECT RAISE(ABORT, 'row_key_is_fixed'); END;
 
 -- 自分の家系図でも、REPLACE では控えが残らず、前の結果に「持ち主がいない」印も付かない（掃除されない）
@@ -39,11 +48,13 @@ BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
 CREATE TRIGGER charge_no_replace BEFORE INSERT ON charges
 WHEN EXISTS (SELECT 1 FROM charges WHERE id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
--- 件数は、だれの・どの月の・何の分かを変えない。人のハッシュだけは、鍵の版を上げる時に一緒に変わる
+-- 件数は、だれの・どの月の・何の分かを変えない。人のハッシュだけは、鍵の版を
+-- 登録済みの新しい版へ上げる時に、一緒に変わる
 CREATE TRIGGER charge_key_fixed BEFORE UPDATE OF id, provider, subject_hash, key_version, month, kind ON charges
 WHEN NEW.id <> OLD.id OR NEW.provider <> OLD.provider OR NEW.month <> OLD.month OR NEW.kind <> OLD.kind
   OR ((NEW.subject_hash <> OLD.subject_hash OR NEW.key_version <> OLD.key_version)
-    AND NEW.key_version <= OLD.key_version)
+    AND (NEW.key_version <= OLD.key_version
+      OR NOT EXISTS (SELECT 1 FROM hash_keys WHERE key_version = NEW.key_version)))
 BEGIN SELECT RAISE(ABORT, 'row_key_is_fixed'); END;
 -- 戻した件数は、もう使わない。spent から released へは動ける（何も始まらずに終わったと台帳が答えた時、#1203）
 CREATE TRIGGER charge_stays_released BEFORE UPDATE OF state ON charges

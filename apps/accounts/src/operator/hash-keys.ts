@@ -6,7 +6,11 @@ import { checkValue, HashKeyError } from "../keyring.js";
  * §4.3). Only for a command outside the web, like role.ts.
  */
 
-/** Versions go up by one; the newest is used for new hashes. */
+/**
+ * Versions go up by one; the newest is used for new hashes. The same secret
+ * twice would give a person the same hash under both versions, and moving them
+ * from one to the other would delete their suspension.
+ */
 export async function registerHashKey(
   db: Db,
   version: number,
@@ -20,11 +24,14 @@ export async function registerHashKey(
       `INSERT INTO hash_keys (key_version, check_value, created_at)
        SELECT :version, :check, :now
        WHERE :version = (SELECT COALESCE(max(key_version), 0) + 1 FROM hash_keys)
+         AND NOT EXISTS (SELECT 1 FROM hash_keys WHERE check_value = :check)
        RETURNING key_version`,
       { version, check: await checkValue(secret), now },
     ),
   );
-  if (!made) throw new HashKeyError("the next hash key version is the newest one plus 1");
+  if (!made) {
+    throw new HashKeyError("the next hash key is the newest version plus 1, with a new secret");
+  }
 }
 
 /** Forgets an old version once no row uses it. */

@@ -1,19 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  cancelRequest,
   createSession,
   type Db,
   deleteAccount,
   deleteLineage,
   isAdmin,
+  openKeyring,
+  readAllowance,
+  resolveSubject,
   resumeAccount,
   setMonthLimit,
   suspendAccount,
+  sweepBlocks,
 } from "../src/index.js";
+import { registerHashKey } from "../src/operator/hash-keys.js";
 import {
+  type ChargeCopy,
   copyAdministrators,
   type LogRow,
   recreateAdministrator,
   replayRestoreLog,
+  restoreCharges,
+  type SettingsCopy,
 } from "../src/operator/restore.js";
 import { setRole } from "../src/operator/role.js";
 import { dump, freshDb, sql, useDatabases } from "./support/db.js";
@@ -23,6 +32,8 @@ import {
   count,
   join,
   joinAdmin,
+  KEY_1,
+  KEY_2,
   NOW,
   newWorld,
   type Person,
@@ -89,8 +100,10 @@ const copyOf = async (db: Db) => ({
   administrators: await copyAdministrators(db),
   log: await logOf(db),
   blocks: await blocksOf(db),
+  settings: (await sql<SettingsCopy>(db, "SELECT * FROM settings"))[0] as SettingsCopy,
   ...APPROVAL,
 });
+const chargesOf = (db: Db) => sql<ChargeCopy>(db, "SELECT * FROM charges ORDER BY id");
 
 /** Who may do what, without times and without rows that say nothing. */
 const standing = async (db: Db) => ({
@@ -103,6 +116,7 @@ const standing = async (db: Db) => ({
      WHERE suspended_at IS NOT NULL OR month_limit IS NOT NULL ORDER BY 1`,
   ),
   results: await sql(db, "SELECT id, state FROM results ORDER BY id"),
+  settings: await sql(db, "SELECT * FROM settings"),
   items: await sql(
     db,
     "SELECT DISTINCT item_key, scope, ref FROM item_blocks WHERE lifted_at IS NULL ORDER BY 1, 2, 3",
@@ -118,6 +132,7 @@ const COMPLETE = {
   blocksWrong: 0,
   resultsWrong: 0,
   itemsWrong: 0,
+  settingsWrong: 0,
   credentialsLeft: 0,
 };
 
@@ -202,6 +217,8 @@ describe("after a restore, today's administrator comes first", () => {
     await role(world.db, b, "user");
     await role(world.db, b, "admin");
     await role(world.db, a, "user");
+    // The copy is made later, not in the same second.
+    await sql(world.db, "UPDATE deletions SET at = at - 1");
     await expectSameStanding(world, moment);
   });
 
@@ -336,6 +353,37 @@ describe("what was deleted or stopped does not come back", () => {
     expect(await sql(after, "SELECT updated_at FROM blocks")).toEqual([{ updated_at: left }]);
   });
 
+  it("and begin with the last leaving of somebody who came back in between", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const admin = await joinAdmin(world, "sub-admin");
+    const person = await join(world, "sub-again");
+    await suspendAccount(db, act(admin, person));
+    await deleteAccount(db, person.id, NOW);
+    const day = 86_400;
+    await sql(db, "UPDATE blocks SET updated_at = ?", NOW - 300 * day);
+    const moment = await dump(db);
+    const again = await join(world, "sub-again");
+    await deleteAccount(db, again.id, NOW);
+    const [last] = await blocksOf(db);
+    expect(last?.updated_at).toBeGreaterThan(NOW - 2 * day);
+    const after = await expectSameStanding(world, moment);
+    expect(await blocksOf(after)).toEqual([last]);
+    await sweepBlocks(after, NOW + 70 * day);
+    expect(await count(after, "blocks")).toBe(1);
+  });
+
+  it("the settings of today, not those of the moment", async () => {
+    const world = await newWorld();
+    await joinAdmin(world, "sub-admin");
+    const moment = await dump(world.db);
+    await sql(world.db, "UPDATE settings SET accepting = 0, month_cap = 1, default_user_limit = 2");
+    const after = await expectSameStanding(world, moment);
+    expect(await sql(after, "SELECT * FROM settings")).toEqual([
+      { only_row: 1, accepting: 0, month_cap: 1, default_user_limit: 2 },
+    ]);
+  });
+
   it("the log of a later restore counts after that of an earlier one", async () => {
     const world = await newWorld();
     const { db } = world;
@@ -352,6 +400,115 @@ describe("what was deleted or stopped does not come back", () => {
     const copy = await copyOf(db);
     await replayRestoreLog(db, { ...copy, log: [block(2, 3, 7), block(1, 90, null)] });
     expect(await sql(db, "SELECT suspended_at FROM blocks")).toEqual([{ suspended_at: 7 }]);
+  });
+});
+
+describe("a moment before today's hash key", () => {
+  const BOTH = new Map([
+    [1, KEY_1],
+    [2, KEY_2],
+  ]);
+
+  /** Everybody joined under key 1; today is under key 2. */
+  async function rotated() {
+    const world = await newWorld();
+    const admin = await joinAdmin(world, "sub-admin");
+    const person = await join(world, "sub-person");
+    await built(world.db, person.id, "graph-nets", "res-1");
+    const cancelled = await asked(world.db, person.id, "speech");
+    const moment = await dump(world.db);
+    await registerHashKey(world.db, 2, KEY_2, NOW);
+    const ring = await openKeyring(world.db, BOTH);
+    return { world: { db: world.db, ring }, admin, person, cancelled, moment };
+  }
+
+  it("needs the key first, and then a suspended person stays suspended", async () => {
+    const { world, admin, person, moment } = await rotated();
+    await resolveSubject(world.db, world.ring, "google", "sub-person");
+    await suspendAccount(world.db, act(admin, person));
+    const copy = await copyOf(world.db);
+    // The administrator has not signed in since, so only the suspension needs it.
+    expect(copy.administrators[0]?.identities[0]?.key_version).toBe(1);
+    const db = await restoredTo(moment);
+    await expect(replayRestoreLog(db, copy)).rejects.toThrow(/hash keys first/);
+    expect(await dump(db)).toEqual(moment);
+
+    await registerHashKey(db, 2, KEY_2, NOW);
+    expect(await replayRestoreLog(db, copy)).toEqual(COMPLETE);
+    const ring = await openKeyring(db, BOTH);
+    const { userId } = await resolveSubject(db, ring, "google", "sub-person");
+    expect(userId).toBe(person.id);
+    expect(await readAllowance(db, person.id, NOW)).toMatchObject({ suspended: true });
+  });
+
+  it("is told apart for an administrator who signed in with the new key", async () => {
+    const { world, moment } = await rotated();
+    await resolveSubject(world.db, world.ring, "google", "sub-admin");
+    const copy = await copyOf(world.db);
+    const [administrator] = copy.administrators;
+    if (!administrator) throw new Error("not copied");
+    const input = { administrator, confirmAccountNo: administrator.account_no, ...APPROVAL };
+    const db = await restoredTo(moment);
+    await expect(recreateAdministrator(db, input)).rejects.toThrow(/hash keys first/);
+    await expect(replayRestoreLog(db, { ...copy, log: [] })).rejects.toThrow(/hash keys first/);
+    expect(await dump(db)).toEqual(moment);
+    await registerHashKey(db, 2, KEY_2, NOW);
+    expect(await recreateAdministrator(db, input)).toBe("exists");
+    expect(await replayRestoreLog(db, copy)).toEqual(COMPLETE);
+  });
+
+  it("the counts become those of the copy: changed, new and moved to the key", async () => {
+    const { world, person, cancelled, moment } = await rotated();
+    await cancelRequest(world.db, { userId: person.id, requestId: cancelled, now: NOW });
+    await resolveSubject(world.db, world.ring, "google", "sub-person");
+    await asked(world.db, person.id, "vision");
+    const copy = await chargesOf(world.db);
+    expect(copy.map((c) => c.state).sort()).toEqual(["held", "released", "spent"]);
+    const db = await restoredTo(moment);
+    await expect(restoreCharges(db, copy)).rejects.toThrow(/hash keys first/);
+    expect(await dump(db)).toEqual(moment);
+    await registerHashKey(db, 2, KEY_2, NOW);
+    for (let i = 0; i < 2; i++) {
+      await restoreCharges(db, copy);
+      expect(await chargesOf(db)).toEqual(copy);
+    }
+    // Older than what is there: it would use a released count again.
+    const old = moment.filter(([t]) => t === "charges").map(([, c]) => c as unknown as ChargeCopy);
+    await expect(restoreCharges(db, old)).rejects.toThrow(/row_key_is_fixed|charge_is_released/);
+    expect(await chargesOf(db)).toEqual(copy);
+  });
+});
+
+describe("roles in the replay", () => {
+  it("a copy older than the loss of a role is refused", async () => {
+    const world = await newWorld();
+    const a = await joinAdmin(world, "sub-a");
+    await joinAdmin(world, "sub-b");
+    const stale = await copyAdministrators(world.db);
+    await role(world.db, a, "user");
+    const copy = { ...(await copyOf(world.db)), administrators: stale };
+    const before = await dump(world.db);
+    await expect(replayRestoreLog(world.db, copy)).rejects.toThrow(/lost the role/);
+    expect(await dump(world.db)).toEqual(before);
+  });
+
+  it("everyone who gains or loses one is named in the record, once", async () => {
+    const world = await newWorld();
+    const old = await joinAdmin(world, "sub-old");
+    const now = await join(world, "sub-now");
+    const moment = await dump(world.db);
+    await role(world.db, now, "admin");
+    await role(world.db, old, "user");
+    const db = await expectSameStanding(world, moment);
+    const rows = await sql(
+      db,
+      "SELECT target, reason, before, after FROM admin_audit WHERE action = 'role' ORDER BY after",
+    );
+    const reason = "#1205 practice";
+    expect(rows).toEqual([
+      { target: now.accountNo, reason, before: "user", after: "admin" },
+      { target: old.accountNo, reason, before: "admin", after: "user" },
+    ]);
   });
 });
 

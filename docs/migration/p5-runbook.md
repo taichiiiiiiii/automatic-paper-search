@@ -2782,12 +2782,15 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 ```sh
 . ~/.hermes/scripts/node22.sh
 export ACCOUNTS_PRACTICE_ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
-pnpm --filter @paperpilot/accounts practice:d1     # 全部のテスト + 本物だけの確かめ。約 10 分
-pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にして、移行を 2 回当て、行の数を見る。約 15 秒
+pnpm --filter @paperpilot/accounts practice:d1
+pnpm --filter @paperpilot/accounts practice:clean
 ```
 
+- `practice:d1` は、全部のテストと、本物だけの確かめ。約 10 分。
+- `practice:clean` は、**必ず最後に**流す（`practice:d1` が途中で止まった時も）。空にして、移行を 2 回当て、行の数を見る。約 15 秒。
 - **1 つずつ流す。** 同じ DB を空にしながら使うので、2 つ同時には流さない。流している間は、ほかの端末でも wrangler を使わない。ログインの更新は前のものを無効にするので、2 つが同時に更新すると、この Mac がログアウトになりうる【推定】。
-- `practice:*` は、初めに 1 回だけ `wrangler auth token` でログインを読み（古ければここで更新し）、残りは全部それを使う。表示も保存もしない。途中で期限が切れて 401 になったら、もう一度流す。
+- `practice:*` は、初めに 1 回だけ `wrangler auth token` でログインを読み（古ければここで更新し）、残りは全部それを使う。画面にも、wrangler の記録のファイル（`~/Library/Preferences/.wrangler/logs/`）にも書かない。途中で期限が切れて 401 になったら、もう一度流す。
+- `wrangler gave no token` で止まったら、ログインが切れている。`wrangler login` をしてから流し直す。**わけを調べるために `wrangler auth token` を手で流さない**（ログインの値が画面と記録のファイルに残る）。
 
 `practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の行（wrangler の当てた記録。移行 1 本に 1 行）だけ。
 
@@ -2799,38 +2802,67 @@ pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にし
 {"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"paperpilot-accounts-practice","database_id":"a33f5acf-16f2-4b7e-b23e-e1e10b71e177"}]}
 ```
 
+`WR` は、リポジトリの `apps/api/node_modules/.bin/wrangler` の場所（リポジトリの一番上で 1 行目を流す）。1 行ずつ流す。
+
 ```sh
+WR=$PWD/apps/api/node_modules/.bin/wrangler
 DB=paperpilot-accounts-practice
-WR=<リポジトリ>/apps/api/node_modules/.bin/wrangler
-$WR d1 info $DB --json                          # 書く前に毎回、uuid が上の ID か見る
-$WR d1 migrations list $DB --remote             # これから当たるもの
-$WR d1 migrations apply $DB --remote            # 2 回目は No migrations to apply
+$WR d1 info $DB --json
+$WR d1 migrations list $DB --remote
+$WR d1 migrations apply $DB --remote
 ```
+
+- `d1 info` は、書く前に毎回。`uuid` が上の ID でなければ止める。
+- `list` は、これから当たるもの。`apply` の 2 回目は `No migrations to apply`。
 
 途中で失敗した移行は、その 1 本が全部取り消される（確かめた）。
 
 ### 時点の復元（Time Travel）
 
+変える前に、今の印（bookmark）を控える。
+
 ```sh
-$WR d1 time-travel info $DB --json                       # 1. 変える前に、今の印（bookmark）を控える
-$WR d1 time-travel restore $DB --bookmark=<控えた印>      # 2. 戻す。答えの previous_bookmark も控える
-$WR d1 execute $DB --remote --command "SELECT count(*) FROM users"   # 3. 中身を確かめる
-$WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すのをやめる時
+$WR d1 time-travel info $DB --json
 ```
+
+戻す。`MARK` に控えた印を入れる。答えの `previous_bookmark` も控え、中身を確かめる。
+
+```sh
+MARK=控えた印
+$WR d1 time-travel restore $DB --bookmark=$MARK
+$WR d1 execute $DB --remote --command "SELECT count(*) FROM users"
+```
+
+戻すのをやめる時は、`MARK` に `previous_bookmark` を入れて、同じ `restore` を流す。
 
 - 実測: 戻す命令は 3.5〜3.9 秒（wrangler の起動と ID の確かめを含む）、その後の最初の読みは 2.0〜2.7 秒（同じく起動を含む）。DB は 0.24 MB。大きい DB の時間は測っていない。
 - **控えた印があれば、印で戻す。** 時刻で聞くと、その時刻か、それより前でいちばん近い印が返る。練習では、08:38:44 と 08:36:44 に同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。
-- 戻すのは DB の全部で、当てた移行の記録も戻る。戻したら、行を当て直す前に `migrations list` を見て、足りない移行を当てる。当て直しの順番と、先に写しておくもの・止めておくものは、設計 58 §5.9。
+- 戻すのは DB の全部で、当てた移行の記録・ハッシュの鍵の版・`settings` も戻る。戻したら、行を当て直す前に、`migrations list` を見て足りない移行を当て、足りない鍵の版を登録する。当て直しの順番と、先に写しておくもの・止めておくものは、設計 58 §5.9。
 
 **印をだれも控えていなかった時**（思いがけない事故）
 
-```sh
-$WR d1 time-travel info $DB --timestamp=<事故の直前、例 2027-01-02T08:38:44Z> --json  # 1. 印を聞いて控える。まだ何も変わらない
-$WR d1 time-travel restore $DB --bookmark=<返った印>     # 2. 時刻ではなく、その印で戻す。previous_bookmark も控える
-$WR d1 migrations list $DB --remote                      # 3. 表の形はどこまでか
-$WR d1 execute $DB --remote --command "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM lineages) AS lineages, (SELECT max(at) FROM deletions) AS last_log"  # 4. 中身は思った時点か
-$WR d1 time-travel restore $DB --bookmark=<previous_bookmark>   # 5. 違えば元に戻し、時刻を変えて 1 から
-```
+1. 事故の直前の時刻（UTC）を `AT` に入れて、印を聞いて控える。まだ何も変わらない。
+
+   ```sh
+   AT=2027-01-02T08:38:44Z
+   $WR d1 time-travel info $DB --timestamp=$AT --json
+   ```
+
+2. 時刻ではなく、返った印を `MARK` に入れて戻す。`previous_bookmark` も控える。
+
+   ```sh
+   MARK=返った印
+   $WR d1 time-travel restore $DB --bookmark=$MARK
+   ```
+
+3. 表の形はどこまでか、中身は思った時点かを見る。
+
+   ```sh
+   $WR d1 migrations list $DB --remote
+   $WR d1 execute $DB --remote --command "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM lineages) AS lineages, (SELECT max(at) FROM deletions) AS last_log"
+   ```
+
+4. 違えば、`MARK` に `previous_bookmark` を入れて元に戻し、`AT` を変えて 1 から。
 
 - 戻せる回数は、10 分に 10 回まで（Cloudflare の文書）。
 
