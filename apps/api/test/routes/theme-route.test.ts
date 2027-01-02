@@ -17,7 +17,14 @@ import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
 const TOKEN = "operator-token";
 const ID = "theme-11111111-1111-4111-8111-111111111111";
 
-function world(over: { env?: Partial<Env>; kv?: Record<string, string>; ns?: unknown } = {}) {
+function world(
+  over: {
+    env?: Partial<Env>;
+    kv?: Record<string, string>;
+    ns?: unknown;
+    costPermit?: () => Promise<{ ok: boolean }>;
+  } = {},
+) {
   const state = new FakeDoState();
   const ns = (over.ns ?? namespaceOf(new QuotaCounter(state.asState(), {}))) as never;
   const app = createApp({
@@ -28,6 +35,7 @@ function world(over: { env?: Partial<Env>; kv?: Record<string, string>; ns?: unk
     }),
     inflight: () => productionInflightBackend(ns),
     themeRoute: () => productionThemeRouteBackend(ns),
+    costPermit: over.costPermit,
   });
   const env = {
     GH_OWNER: "o",
@@ -157,6 +165,28 @@ describe("/api/theme-route/:op", () => {
       503,
       '{"ok":false,"error":"ledger_unavailable"}',
     ]);
+  });
+
+  it("#1194: `cost` passes on the pipeline's numbers, to the token's holder only", async () => {
+    const answer = { ok: true, mode: "record", setting: "valid", months: [] };
+    const costPermit = vi.fn(async () => answer);
+    const w = world({ costPermit });
+    expect((await w.call("GET", "cost", undefined, "wrong")).status).toBe(401);
+    expect((await w.call("POST", "cost", {})).status).toBe(404);
+    expect(costPermit).not.toHaveBeenCalled();
+    const seen = await w.call("GET", "cost");
+    expect([seen.status, JSON.parse(seen.text)]).toEqual([200, answer]);
+    expect(w.state.log).toEqual([]);
+    expect((await w.health()).body).not.toHaveProperty("cost_permit");
+    // Not readable; then a pipeline Worker from before #1194.
+    const down = { ok: false, mode: "enforce", setting: "valid", error: "unavailable" };
+    expect((await world({ costPermit: async () => down }).call("GET", "cost")).status).toBe(503);
+    const old = (async () => ({}) as { costPermit(): Promise<{ ok: boolean }> })().then((r) => r);
+    const gone = await world({ costPermit: async () => (await old).costPermit() }).call(
+      "GET",
+      "cost",
+    );
+    expect([gone.status, gone.text]).toEqual([503, '{"ok":false,"error":"cost_unavailable"}']);
   });
 
   it("names no theme to anyone without the token, and logs nothing", async () => {

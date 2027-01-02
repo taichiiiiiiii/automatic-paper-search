@@ -39,6 +39,9 @@ export interface PipelineEnv extends EgressEnv {
   /** #1108 (D-57-53): the develop commit this version and its image were built
    * from; a plain var that pipeline-deploy.yml stamps (never checked in). */
   PIPELINE_IMAGE_COMMIT?: string;
+  /** #1194: `off` (default) / `record` / `enforce` (cost-permit.ts). A Worker
+   * secret like PIPELINE_ENABLED, so a deploy does not change it. */
+  COST_PERMIT?: string;
 }
 
 /** The image's ENTRYPOINT (docker/pipeline/Dockerfile). `start()` runs the

@@ -144,6 +144,8 @@ const app = createApp({
       runId,
     ),
   patCheck: (env, startTests) => checkPat(env, routeFetch, startTests, Date.now),
+  // #1194: read-only; only reached after the operator's bearer check.
+  costPermit: (env) => (env.ROUTED_RUNS as { costPermit(): Promise<{ ok: boolean }> }).costPermit(),
   rehearsal: rehearsalBindings,
   // #742: only reached after the PACER_ENABLED flag and the bearer check.
   pacer: (env: Env) => {

@@ -658,7 +658,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 | `PAPERPILOT_GROQ_API_KEY` | リポジトリの secret | 提供元の設定による。系譜は 2026-10-11 から LLM なしが既定（R2-24）なので、学会・深掘りの系譜でだけ使う | `gh secret set` |
 | `PAPERPILOT_OPENALEX_API_KEY`（無料キー、1 日 $1 分＝キーなしの 10 倍、2026-12-16 からアカウントごとの固定時刻に補充。`X-RateLimit-Reset` で残り秒数を確認） | リポジトリの secret（2026-10-11 登録） | 期限なし（openalex.org の Settings → API key。「Rotate」で作り直すと旧キーは無効） | openalex.org で Copy → `pbpaste` で受けて `printf %s "$T" \| gh secret set PAPERPILOT_OPENALEX_API_KEY`。応答ヘッダの `x-ratelimit-limit-usd: 1` で効いていることを確かめる |
 | `PAPERPILOT_S2_API_KEY`（Semantic Scholar） | リポジトリの secret（2026-11-23 登録） | 期限の明示なし。約 60 日使われないと提供元が自動で削除する（[s2-folks の API_RELEASE_NOTES.md](https://github.com/allenai/s2-folks/blob/main/API_RELEASE_NOTES.md)、2024 年 10・11 月の Breaking change）。使う workflow（`collect-weekly`・`conference-lineage-regen`・`regen-themes`・`theme-on-demand`）がすべて 60 日止まると失効し得る | 再申請 → `gh secret set PAPERPILOT_S2_API_KEY`。次の run の系譜を作る step（`theme-on-demand`・`regen-themes`・`conference-lineage-regen`、`collect-weekly` の「Regenerate eligible conference lineages」）の `s2 citations summary: … key=yes` ログで効いていることを確かめる |
-| 段階 2 の Worker `paperpilot-pipeline` の secret（#816。Worker は deploy 済み。2026-12-26 に `wrangler secret list` で名前を確認。deploy と `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN` の登録は `pipeline-deploy.yml`、#819。手順は「運用: 段階 2 の pipeline Worker」）: **登録済み** = `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`（`paperpilot-themes` と同じ値）・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN`（鍵ではなく URL）。**未登録（任意）** = `EGRESS_GROQ_API_KEY`・`EGRESS_GITHUB_TOKEN`。**フラグ** `PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` も secret に置く。確認の時点ではどちらも無い（端点は 404）。`PIPELINE_ENABLED` は使うあいだだけ入れる（#851） | Worker `paperpilot-pipeline` | 元の鍵と同じ | `cd apps/api && pnpm exec wrangler secret put <名前> -c wrangler.pipeline.jsonc`。止めるときは `wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`（端点が 404 になる）。動いている Container は `POST /api/pipeline/stop` か 90 分の上限で止まる。**`EGRESS_PACER_ENABLED` は動いている Container の run が 0 本のときだけ入れる・外す**（`/api/pipeline/status` を両方の slot で `running: false` と確かめてから。env は start のときに決まる）。本番の Pacer の kill switch（`PACER_ENABLED` を消す）を入れると、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）ので、その run は `stop` で止める。design 56 §4.1 の PR4・§5.5・§5.6 |
+| 段階 2 の Worker `paperpilot-pipeline` の secret（#816。Worker は deploy 済み。2026-12-26 に `wrangler secret list` で名前を確認。deploy と `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN` の登録は `pipeline-deploy.yml`、#819。手順は「運用: 段階 2 の pipeline Worker」）: **登録済み** = `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`（`paperpilot-themes` と同じ値）・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN`（鍵ではなく URL）。**未登録（任意）** = `EGRESS_GROQ_API_KEY`・`EGRESS_GITHUB_TOKEN`。**フラグ** `PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` も secret に置く。費用の許しの `COST_PERMIT`（#1194、未登録 = 切。「費用の許し」）も同じ。確認の時点ではどちらも無い（端点は 404）。`PIPELINE_ENABLED` は使うあいだだけ入れる（#851） | Worker `paperpilot-pipeline` | 元の鍵と同じ | `cd apps/api && pnpm exec wrangler secret put <名前> -c wrangler.pipeline.jsonc`。止めるときは `wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`（端点が 404 になる）。動いている Container は `POST /api/pipeline/stop` か 90 分の上限で止まる。**`EGRESS_PACER_ENABLED` は動いている Container の run が 0 本のときだけ入れる・外す**（`/api/pipeline/status` を両方の slot で `running: false` と確かめてから。env は start のときに決まる）。本番の Pacer の kill switch（`PACER_ENABLED` を消す）を入れると、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）ので、その run は `stop` で止める。design 56 §4.1 の PR4・§5.5・§5.6 |
 | 段階 3 の GitHub App `paperpilot-publisher-taichiiiiiiii`（#951。権限は `contents: write`・`metadata: read` だけ、インストールはこのリポジトリだけ）: **秘密鍵** `GITHUB_APP_PRIVATE_KEY`（Worker の secret だけ。GitHub の secret・R2・var・ログには置かない）、**数字** `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID`（秘密ではない）。**登録済み**（2026-12-26。`wrangler secret list --name paperpilot-themes` で名前を確認。値は見ない）。コードは `PUBLISHER_ENABLED` がちょうど `1` のときだけ読む（`apps/api/src/publisher/app-config.ts`） | Worker `paperpilot-themes` | 鍵に期限は無い（GitHub の App の設定で作り直すか消すまで有効）。仕事ごとの installation token は 1 時間で切れ、仕事の終わりに取り消す | **登録（オーナーの手元で、鍵は表示しない）**: GitHub の鍵は PKCS#1（PEM のラベル `RSA PRIVATE KEY`）。Worker の WebCrypto は PKCS#8 しか読まず、コードも env では PKCS#8 だけを受けるので、登録のときに 1 回だけ変換して標準入力で渡す: `cd apps/api && openssl pkcs8 -topk8 -nocrypt -in <鍵のファイル> \| pnpm exec wrangler secret put GITHUB_APP_PRIVATE_KEY`（変換した鍵をファイルに残さない）。数字の 2 つは #961 から `wrangler.jsonc` の `vars`（`GITHUB_APP_ID` = 6393265、`GITHUB_APP_INSTALLATION_ID` = 197390234）にあり、登録は要らない（ダッシュボードの変数は Workers Builds の次の deploy で消えるので使わない）。確かめ: `wrangler secret list` に名前が出ること（値は出ない）。**作り直し**: App の設定で新しい鍵を作る → 上と同じに `secret put` → 古い鍵を App の設定で消す。**止める**: `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後どの仕事も token を作れない）か、App のインストールを外す |
 | 段階 3 の取り込みトークン（#964、D-56-16）: Worker の secret `PUBLISHER_INGEST_TOKEN`（入れ替えの間だけ旧い値を `PUBLISHER_INGEST_TOKEN_PREVIOUS`）と、同じ値の GitHub の secret `PAPERPILOT_INGEST_TOKEN`（`ingest-shadow` の job の投稿の step の env だけ）。`PUBLISHER_TOKEN` と同じ値にしない。**登録済み**（2026-12-26。Worker の `PUBLISHER_INGEST_TOKEN` と GitHub の `PAPERPILOT_INGEST_TOKEN`。`PUBLISHER_INGEST_TOKEN_PREVIOUS` は入れ替えの間だけなので今は無い） | Worker `paperpilot-themes`＋リポジトリの secret | 90 日ごとに入れ替える（期限の仕組みは無い。手で入れ替える） | 「運用: 段階 3 の取り込みの影（#964）」の手順（作成・入れ替え・止め方） |
 | 段階 3 の `PUBLISHER_TOKEN`（`/api/publisher/*`・`/api/publisher-jobs/*` のオペレーターの bearer。`PUBLISHER_INGEST_TOKEN` と同じ値にしない）: **登録済み**（2026-12-26） | Worker `paperpilot-themes` | 期限の仕組みは無い（漏れた疑いがあれば入れ替える） | 「運用: 段階 3 の theme-build の影（#961）」の前提 5 と同じに作って `wrangler secret put PUBLISHER_TOKEN`。値は chmod 600 のファイルにだけ置く |
@@ -1003,6 +1003,54 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
 3. 合格: `would_publish`。A も V も `memory_limit_mib` が 4,096 以下（3,500 より上）。これが実際の大きさ。`oom_kills` が 0。`memory_peak_mib` が 3,000 以下。`v_after_a_s` が 90〜100（A が 90 秒より早く終わったときは短い）。
 4. `memory_peak_mib` が 3,000 を超える、`oom_kills` が 1 以上、`a_out_of_memory`・`v_out_of_memory`・`a_killed`・`v_killed` で GitHub へ渡った、`start_failed` で起動できない、のどれかなら戻す。`usage` に `memory_peak_mib` が無いときは、その Container では最大を読めないということで、合否は `oom_kills` と結果だけで見る。
 5. 戻す: `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_SIZES` を `"standard"` に。V を同時に起こす形へ戻すのは `apps/api/src/theme-route/drive.ts` の `VERIFY_DELAY_MS` を 0 に。どちらも PR → merge。大きさは pipeline の配備（手順 1）も要る。V の時刻は本番 Worker だけなので、merge で配られる。急ぐときは遮断器を開く（「自動 6」）。
+
+### 費用の許し（`COST_PERMIT`、#1194、設計 57 §19.7.12・設計 58 §7.2）
+
+Container を起こす前に、最悪の額を今月の台帳に取り置く仕組み。**今は切。** 値は pipeline の Worker の secret `COST_PERMIT` で、普通の配備では変わらない。
+
+| 値 | 動き |
+|---|---|
+| 無い・`off`・知らない値 | 何も読まず、何も書かない。今までどおり |
+| `record` | 数えるだけ。断らない。台帳が壊れていても起動は変わらない |
+| `enforce` | 今月の数が $6.00 を超える起動と、台帳が答えない時の起動を断る。訪問者の依頼は GitHub へ渡る |
+
+**見る**（運用者だけ。`rget` は「変数と関数」。何も変えない）:
+
+```bash
+rget cost | jq .
+```
+
+- `mode`・`setting`: 今の値と、読めたか（`missing`・`valid`・`invalid`）。`off` の間は `months` が空。
+- `months`: 今月と先月。`counted_usd` が上限と比べる数（プランの $5、終わった分、取り置き）、`settled_usd` は終わった分だけ。`would_refuse` は「`enforce` なら断っていた」数、`refused` は断った数、`oldest_held_at` は一番古い取り置きの時刻、`cpu_unknown` は CPU を測れず全部使ったとみなした run の数（止めた run も入る）。請求額ではなく見込み。
+- 月が `{"month": …, "error": "unreadable"}` だけなら、その月の台帳が読めない。もう 1 つの月はそのまま見える。今月が読めない時、`record` なら起動は変わらないが、`enforce` なら起動が全部断られる（下の「台帳が読めない」）。
+- 503 の `cost_unavailable` は、pipeline の Worker が #1194 より前か、つながっていない。
+
+**`record` にする（☐ 承認）**
+
+1. #1194 の merge の後に `gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false` が成功している。`rget cost` が `mode: "off"`・`setting: "missing"`。
+2. secret を入れると Worker が新しい版になり、動いている run が壊れうる。遮断器を開き（「自動 6」の 1）、`show` で開いた行が 0、`pair` で `a_busy`・`v_busy` が `false` になるまで待つ。
+3. 入れる（リポジトリの一番上で。改行を付けない）:
+
+```bash
+( cd apps/api && printf record | pnpm exec wrangler secret put COST_PERMIT -c wrangler.pipeline.jsonc --name paperpilot-pipeline )
+```
+
+4. `rget cost` が `mode: "record"`・`setting: "valid"`。`invalid` なら値が違う。3 からやり直す。
+5. 遮断器を閉じ、公開しない練習を 1 本（「自動 1」の 8）。動いている間は `runs.rehearsal.held` が 1 か 2、終わった後は `settled` が 2・`held` が 0・`oldest_held_at` が `null`・`cpu_unknown` が 0。
+
+**戻す**: 2 と同じ待ちの後、切るなら
+
+```bash
+( cd apps/api && pnpm exec wrangler secret delete COST_PERMIT -c wrangler.pipeline.jsonc --name paperpilot-pipeline )
+```
+
+（確認に `y`）。`enforce` から `record` へは、3 をそのまま流す。どちらも 4 で読み戻す。台帳は残り、害は無い。切っていた間に始まった run は数に入らない。
+
+**台帳が読めない（`enforce` の時）**: 直す命令は無い。**`record` に戻す**（上の「戻す」と同じ待ちの後、3 をそのまま流す）。起動はすぐ元どおりになる。台帳の値は消さずに残し、原因を調べる。UTC の次の月になれば新しい台帳で始まるが、月の初めの 30 分は前の月も読む。
+
+**断られた組も、1 日の 10 組に数える**（同じ依頼の出し直しでは増えない）。`enforce` で断りが続いた日は、`pair` の `pairs_today` も見る。
+
+**`enforce` にする前に**（別の承認が要る）: `record` で 1 か月数え、Cloudflare の請求の画面の使用量と比べる。数えた方が少なければ直すまで入れない。入れ方は 3 の `record` を `enforce` に替えるだけ。本番の Worker も #1194 の後の版であること（前の版は、枠が埋まったことを故障と数えて遮断器を開く）。
 
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 

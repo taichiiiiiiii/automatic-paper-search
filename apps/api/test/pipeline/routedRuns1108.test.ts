@@ -272,9 +272,10 @@ const operatorSpec = (runId: string): PipelineRunSpec => ({
 // ------------------------------------------------------------ the surface
 
 describe("#1108: RoutedRuns has no URL; only the production Worker binds it", () => {
-  it("exposes its four methods over RPC and nothing else (no fetch)", () => {
+  it("exposes its five methods over RPC and nothing else (no fetch)", () => {
     expect(Object.getOwnPropertyNames(RoutedRuns.prototype).sort()).toEqual([
       "constructor",
+      "costPermit",
       "start",
       "startSource",
       "status",

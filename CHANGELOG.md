@@ -6,6 +6,17 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — `pnpm-lock.yaml` に apps/accounts の行が無く、GitHub の公開の処理が止まりうる形（Refs #1195・#1198）
+
+- 行が無いと `pnpm install --frozen-lockfile` が lock を書き換え、昇格の処理が「許していない変更」として断る。行を足し、全部のパッケージに行があることをテストで見る。`apps/*/package.json` の変更でも image の検査を流す。
+
+### Added — Container を起こす前に、費用の許しを取る（スイッチは切。Refs #1194・#1188・#1184）
+
+- 生成・検査・練習・運用者の起動が、どれも起こす前に同じ台帳へ「最悪の額」を取り置き、止まったと確かめてから実際の時間と CPU（測った値の 1.25 倍。測れなければ全部使ったとみなす）に直す。
+- スイッチは pipeline の Worker の `COST_PERMIT`（`off`・`record`・`enforce`）。無い間は `off` で、読み書きもせず、動きは今までどおり。`record` は数えるだけで、断らず、待たせない。
+- 今月の数は、運用者だけが `GET /api/theme-route/cost` で見る。テーマ名と依頼の番号は出ない。
+- 使い始めるには Container の配備が要る。関門のコードの組は変わらない。
+
 ### Added — アカウントと、本人だけの家系図のデータベースの土台（未配備。Refs #1195・#1188）
 
 - `apps/accounts` に、D1 の表（移行 2 本）と、読み書きの関数を足した。依頼・完成・失敗・取り消し・家系図の削除・退会・停止・管理者の役の変更と、定期の掃除。
