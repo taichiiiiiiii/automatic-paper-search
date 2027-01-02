@@ -771,13 +771,18 @@ function routedDeps(env: PipelineEnv): RoutedDeps {
 }
 
 /**
- * #1108 (D-57-51): the unattended entrance. Exactly these three RPC methods;
+ * #1108 (D-57-51): the unattended entrance. Exactly these four RPC methods;
  * no `fetch`, so it answers no HTTP request even over a binding.
  */
 export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
   /** `{request_id, theme, tip, tree}` → A and V started, once. */
   async start(request: unknown) {
     return startRoutedPair(routedDeps(this.env), request);
+  }
+
+  /** #1187: the same request → A started, once; `start` then adds V. */
+  async startSource(request: unknown) {
+    return startRoutedPair(routedDeps(this.env), request, "source");
   }
 
   /** `{request_id}` → both runs, the slots, the image's commit. */

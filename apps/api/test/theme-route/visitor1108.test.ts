@@ -219,6 +219,7 @@ const SCENES: Record<string, { set: World; end: string; steps: string[] }> = {
       "start-1",
       "wait-1",
       "wait-2",
+      "start-v-1",
       "straight",
       "ledger-verified",
       "stop-1",
@@ -254,6 +255,7 @@ const SCENES: Record<string, { set: World; end: string; steps: string[] }> = {
       "start-1",
       "wait-1",
       "wait-2",
+      "start-v-1",
       "straight",
       "ledger-verified",
       "stop-1",
@@ -334,7 +336,7 @@ it("the patrol stops Containers that still run, and hands over", async () => {
   w.settle = async () => {
     if (!w.a.run || w.a.run.endedAt) await settle();
   };
-  await w.drive(engine, { step: "wait-3", when: "before" });
+  await w.drive(engine, { step: "wait-12", when: "before" });
   expect(w.running()).toBe(2);
   await w.later(10 * MIN);
   await w.patrol();

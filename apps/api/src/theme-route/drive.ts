@@ -77,6 +77,12 @@ export interface DriveDeps extends BuildDeps {
 }
 
 export const POLL_MS = 10_000;
+/**
+ * #1187: V starts this long after A, or as soon as A has ended. It needs under a
+ * minute to have T ready and A needs over two and a half, so V only waited
+ * (test/theme-route/verifyDelay1187.test.ts). 0 = both at once, as before.
+ */
+export const VERIFY_DELAY_MS: number = 90_000;
 /** #1151: once A has ended only V's gate is left, some 40 seconds. Then, and for at
  * most this many looks (a V that hangs is watched at the old pace again). */
 export const V_POLL_MS = 2_000;
@@ -122,6 +128,17 @@ function read(op: string, { status, body: answer }: RouteReply) {
   if (answer.error === "state_mismatch" || answer.error === "no_row")
     return { lost: true, breaker: false };
   throw new Error(`ledger ${op}: ${status}`);
+}
+
+interface Commit {
+  tip: string;
+  tree: string;
+}
+/** When the request was first started, when the last start was called, and whether V was. */
+interface Started {
+  at: number;
+  now: number;
+  v: boolean;
 }
 
 /** How a build ended. Only `would_publish` has a pair: A's start and V's release. */
@@ -186,10 +203,11 @@ export function createBuild(
 
     if (!(await move("building", { t: tip, tree }))) return over(handOver("breaker_open"));
 
-    const started = await startUntilSettled({ tip, tree });
+    const started = await startUntilSettled({ tip, tree }, "a");
+    if (started === "source_ended") return over(handOver("start_failed", started));
     if ("outcome" in started) return over(started);
 
-    const pair = await waitForPair(started.at);
+    const pair = await waitForPair({ tip, tree }, started);
     if (pair.kind !== "verified") return over(pair.end);
 
     const skip = straight !== undefined && (await step.do("straight", STEP, () => straight(tip)));
@@ -205,19 +223,33 @@ export function createBuild(
     };
   };
 
-  const startUntilSettled = async (commit: {
-    tip: string;
-    tree: string;
-  }): Promise<{ at: number } | End> => {
+  /**
+   * `start-<n>` starts the request (A alone with a delay for V), `start-v-<n>` adds
+   * V. A saved `started` always means both: an instance that began on the version
+   * before #1187 has its V already.
+   */
+  let vCalls = 0;
+  const startUntilSettled = async (
+    commit: Commit,
+    which: "a" | "v",
+  ): Promise<Started | End | "source_ended"> => {
     let at: number | null = null;
     let last = "unavailable";
+    let alone = which === "a" && VERIFY_DELAY_MS > 0;
     for (let n = 1; n <= SETTLE_ATTEMPTS; n += 1) {
-      const r = await owned(`start-${n}`, async (beat) => {
+      const source = alone;
+      // V's calls are counted over all its tries: no name is used twice.
+      if (which === "v") vCalls += 1;
+      const name = which === "v" ? `start-v-${vCalls}` : `start-${n}`;
+      const r = await owned(name, async (beat) => {
         const now = deps.now();
         if (beat.breaker) return { now, state: "breaker_open", again: false };
         try {
-          const answer = await deps.runs.start({ request_id, theme: params.theme, ...commit });
-          if (answer.ok) return { now, state: "started", again: false };
+          const request = { request_id, theme: params.theme, ...commit };
+          const answer = source
+            ? await deps.runs.startSource(request)
+            : await deps.runs.start(request);
+          if (answer.ok) return { now, state: source ? "a_started" : "started", again: false };
           // The first start's answer was lost and the request is now too old to be
           // started again; its pair may well be running.
           if (answer.error === "request_expired") {
@@ -231,40 +263,65 @@ export function createBuild(
         }
       });
       at ??= r.now;
-      if (r.state === "started") return { at };
+      if (r.state === "started") return { at, now: r.now, v: true };
+      if (r.state === "a_started") return { at, now: r.now, v: false };
       if (r.state === "breaker_open") return handOver("breaker_open");
       last = r.state;
+      if (last === "source_ended" && which === "v") return last;
       if (!r.again) break;
-      await step.sleep(`start-${n}-wait`, POLL_MS);
+      // No answer: perhaps a pipeline Worker without `startSource`. Then both at once.
+      if (last === "unavailable") alone = false;
+      await step.sleep(`${name}-wait`, POLL_MS);
     }
     return handOver(last === "busy" || last === "daily_limit" ? "slot_busy" : "start_failed", last);
   };
 
   const waitForPair = async (
-    startedAt: number,
+    commit: Commit,
+    started: Started,
   ): Promise<Extract<PairVerdict, { kind: "verified" }> | { kind: "ended"; end: End }> => {
+    const startedAt = started.at;
     const ended = (reason: HandoffReason, detail: string) =>
       ({ kind: "ended", end: handOver(reason, codeText(detail)) }) as const;
     let grace = null as { detail: string; since: number } | null;
     // From step results only, so a replay counts the same.
     let aEnded = false;
     let quick = 0;
+    let vStarted = started.v;
+    let last = started.now;
     for (let n = 1; ; n += 1) {
+      const due = startedAt + VERIFY_DELAY_MS - last;
+      // Not while A's end is unclear: a V for a lost A has nothing to check.
+      if (!vStarted && grace === null && (aEnded || due <= 0)) {
+        const r = await startUntilSettled(commit, "v");
+        // A ended badly since the last look: the next one says how.
+        if (r !== "source_ended") {
+          if ("outcome" in r) return { kind: "ended", end: r };
+          vStarted = true;
+        }
+      }
+      const withV = vStarted;
       const soon = aEnded && quick < V_POLLS;
       if (soon) quick += 1;
-      await step.sleep(`wait-${n}-sleep`, soon ? V_POLL_MS : POLL_MS);
+      const pause = soon ? V_POLL_MS : POLL_MS;
+      await step.sleep(`wait-${n}-sleep`, !withV && due > 0 ? Math.min(pause, due) : pause);
       const seen = await owned(`wait-${n}`, async (beat) => {
         const now = deps.now();
         if (beat.breaker) return { now, verdict: "breaker_open" as const };
         try {
           const s = await deps.runs.status({ request_id });
           if (!s.ok) return { now, verdict: { kind: "wait" } as const };
-          return { now, verdict: judgePair(s), a_ended: typeof s.a.run?.outcome === "string" };
+          return {
+            now,
+            verdict: judgePair(s, withV),
+            a_ended: typeof s.a.run?.outcome === "string",
+          };
         } catch {
           return { now, verdict: { kind: "wait" } as const };
         }
       });
       const { now, verdict } = seen;
+      last = now;
       // Missing in a result saved by an older version: the old pace.
       if ("a_ended" in seen && seen.a_ended) aEnded = true;
       if (verdict === "breaker_open") return ended("breaker_open", "breaker_open");
