@@ -1052,6 +1052,21 @@ rget cost | jq .
 
 **`enforce` にする前に**（別の承認が要る）: `record` で 1 か月数え、Cloudflare の請求の画面の使用量と比べる。数えた方が少なければ直すまで入れない。入れ方は 3 の `record` を `enforce` に替えるだけ。本番の Worker も #1194 の後の版であること（前の版は、枠が埋まったことを故障と数えて遮断器を開く）。
 
+### 非公開の生成の台帳（`PrivateLedger`、#1203、設計 58 §5.4）
+
+**今することは無い。** 受付はコードで閉じてあり、どの Worker もつながっていない。
+
+**次の `pipeline-deploy` で起きること**: `wrangler.pipeline.jsonc` の migration `v2` が、空の DO のクラス `PrivateLedger` を 1 つ作る。データは無く、呼ぶ口も無いので、動きも料金も変わらない。今ある `PipelineContainer` のデータ（費用の台帳、1 日の組の数）には触れない。本番の Worker `paperpilot-themes` には migration が無い。
+
+**戻し方が変わる**:
+
+- `v2` を配った後は、**それより前の版へ `wrangler rollback` できない**（Cloudflare の制約。DO のクラスを足した版をまたげない）。急いで止めるときは、版を戻さずに遮断器を開く（「自動 6」）。新しい依頼は GitHub で作られる。
+- 直すときは develop で直して、もう一度 `pipeline-deploy` を流す。
+- **この PR をそのまま revert して配らない。** `v2` の行が設定から消えると、wrangler は migration を `v1` から当て直そうとし、`v1` のクラスはもうあるので配備が失敗しうる。戻すときは、クラス `PrivateLedger`・worker.ts の `export`・migration の `v2` を残し、ほかを戻す。
+- クラスを消すのは別の migration（`deleted_classes`）で、中のデータも消える。今は要らない。
+
+**配る前**: いつもの `pipeline-deploy` と同じ（遮断器を開き、動いている run が無いことを見る）。大きい変更と混ぜず、これだけで配ると、問題が出た時に原因が分かりやすい。配った後に `rget cost` と、公開しない練習 1 本（「自動 1」の 8）が前と同じことを見る。
+
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 
 `wrangler deploy` は deploy のたびに `wrangler-<base36 ms>` の tag を積み、古い tag を消さない。アカウントの image の上限は 50 GB。測定（2026-12-28、`wrangler containers images list` と registry の manifest）: 22 tag、layer の重複を除くと約 8.7 GB（tag ごとの合計は 10.3 GB）、新しい tag 1 本あたり約 405 MB の増加（共有の下の層は約 80 MB）。上限までは約 100 tag で、deploy が 1 日 7 本なら 2 週間ほど。

@@ -1,4 +1,5 @@
-import { batch, type Db, q, rows } from "./db.js";
+import { type FailureReason, failBuild } from "./builds.js";
+import { batch, type Db, first, q, rows } from "./db.js";
 import { DAY, HOUR, MINUTE, SESSION_IDLE_DAYS } from "./limits.js";
 import { addMonths, dayOf, SETTLED_AT } from "./time.js";
 
@@ -19,10 +20,14 @@ export interface ResultFiles {
   remove(manifestKey: string): Promise<void>;
 }
 
-/** The private ledger (a Durable Object), reduced to one question. */
+/** The private ledger (a Durable Object), reduced to two questions (#1203). Both
+ * throw if it cannot tell. */
 export interface Ledger {
-  /** Which of these numbers it has a build for. Throws if it cannot tell. */
+  /** Which of these numbers it has a build for: open, or started. Not one that it
+   * gave back itself. */
   known(ids: readonly string[]): Promise<ReadonlySet<string>>;
+  /** Which of them it ended after their start, and why: nobody told us. */
+  failed(ids: readonly string[]): Promise<ReadonlyMap<string, FailureReason>>;
 }
 
 const BATCH = 100;
@@ -30,7 +35,9 @@ const BATCH = 100;
 /**
  * Releases counts whose request never reached the ledger (a crash between the
  * two writes). Only the ledger decides: a missing request row is no reason,
- * and if the ledger cannot answer, nothing changes.
+ * and if the ledger cannot answer, nothing changes. A build that the ledger's
+ * patrol ended is failed here too, or its request would stay open for ever.
+ * Returns how many were released.
  */
 export async function sweepHeldCharges(db: Db, ledger: Ledger, now: number): Promise<number> {
   let released = 0;
@@ -48,8 +55,15 @@ export async function sweepHeldCharges(db: Db, ledger: Ledger, now: number): Pro
     const last = held.at(-1);
     if (!last) return released;
     after = last.id;
-    const known = await ledger.known(held.map((h) => h.id));
-    const ids = JSON.stringify(held.map((h) => h.id).filter((id) => !known.has(id)));
+    const all = held.map((h) => h.id);
+    const known = await ledger.known(all);
+    for (const [id, reason] of await ledger.failed(all)) {
+      const build = await first<{ build_id: string }>(
+        q(db, "SELECT build_id FROM requests WHERE id = :id AND state = 'building'", { id }),
+      );
+      if (build) await failBuild(db, { buildId: build.build_id, reason, now });
+    }
+    const ids = JSON.stringify(all.filter((id) => !known.has(id)));
     const [, done] = await batch(db, [
       q(
         db,

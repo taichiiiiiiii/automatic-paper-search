@@ -24,7 +24,9 @@
 //  - RoutedRuns: #1108 start / status / stop of one fixed pair of runs
 //    (routed-runs.ts), for a Worker that declares a service binding to this
 //    named entrypoint. It has no `fetch` and no URL, and does not read
-//    PIPELINE_ENABLED. No Worker binds it yet.
+//    PIPELINE_ENABLED.
+//  - PrivateLedger: #1203 the ledger of private builds and its patrol
+//    (private-object.ts). Bound by nothing and switched off.
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
 //    PIPELINE_ENABLED is "1" (routes.ts). The only public surface.
 
@@ -56,6 +58,7 @@ import {
   type PermitAsk,
   type PermitLedger,
   type PermitNews,
+  privateReserve,
   readCostPermit,
   reportPermit,
   SlotPermits,
@@ -70,6 +73,13 @@ import {
   type GatePhaseResult,
   recordGatePhase,
 } from "./gate-phase.js";
+import {
+  PRIVATE_HOLD_KEY,
+  type PrivateSlotBackend,
+  privateRefusal,
+  publicPairStarting,
+  readHold,
+} from "./private-pair.js";
 import {
   addRoutedStop,
   claimRoutedPair,
@@ -87,6 +97,7 @@ import {
   readRoutedLedger,
   readRoutedStops,
   routedPairStatus,
+  routedRunIds,
   routedSlotBusy,
   startRoutedPair,
   stopRoutedPair,
@@ -142,6 +153,8 @@ import {
   type VerifyPeek,
   verifyLookupWithWait,
 } from "./run-verify-wait.js";
+
+export { PrivateLedger } from "./private-object.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -384,6 +397,17 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     reportPermit(this.ctx.storage.kv, ask, news);
   }
 
+  /** #1203: a private lineage's money, all of it, when it is accepted ... */
+  async costReserve(buildId: string, day: string): Promise<PermitAnswer> {
+    return takePermit(this.ctx.storage.kv, privateReserve(buildId, day), true, Date.now());
+  }
+
+  /** ... and what it did not use, back. */
+  async costReserveClose(buildId: string, day: string): Promise<void> {
+    const ask = privateReserve(buildId, day);
+    reportPermit(this.ctx.storage.kv, ask, { state: "released", ms: 0 });
+  }
+
   async costState(): Promise<ReturnType<typeof viewPermits>> {
     return viewPermits(this.ctx.storage.kv, Date.now());
   }
@@ -426,6 +450,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
         log: (line) => console.log(line),
         ...(this.env.SHADOW_R2 !== undefined ? { bucket: this.env.SHADOW_R2 } : {}),
         ...(permit !== undefined ? { permit } : {}),
+        // #1203: a slot that a private build holds takes that build's runs only.
+        refusal: async () => {
+          const holder = readHold(await this.ctx.storage.get(PRIVATE_HOLD_KEY), Date.now());
+          return privateRefusal(spec, holder, readCostPermit(this.env).mode);
+        },
       },
       spec,
     );
@@ -689,6 +718,35 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   // ---- #1108: RoutedRuns' side of a slot (routed-runs.ts) ----
 
+  /** #1203: a private build other than `runId`'s holds this slot. */
+  private heldFromPublic(runId: string): boolean {
+    const holder = readHold(this.ctx.storage.kv.get(PRIVATE_HOLD_KEY), Date.now());
+    return holder !== null && !Object.values(routedRunIds(holder)).includes(runId);
+  }
+
+  /** #1203: this slot for a private build, unless anything else has or is about to
+   * get it. From the gate to the write there is no await. */
+  async holdPrivate(buildId: string): Promise<boolean> {
+    const { kv } = this.ctx.storage;
+    // Stopped for good (stopRun): a hold that arrives after it is nobody's.
+    for (const runId of Object.values(routedRunIds(buildId)))
+      if ((await this.store().runIdConsumed?.(runId)) === true) return false;
+    const record = await this.store().get();
+    const now = Date.now();
+    const holder = readHold(kv.get(PRIVATE_HOLD_KEY), now);
+    if (holder !== null) return holder === buildId;
+    const { running } = this.container();
+    if (routedSlotBusy({ record, running, starting: this.gate.starting, now })) return false;
+    if (publicPairStarting(readRoutedLedger(kv.get(ROUTED_LEDGER_KEY)), now)) return false;
+    kv.put(PRIVATE_HOLD_KEY, { build_id: buildId, at: now });
+    return true;
+  }
+
+  async releasePrivate(buildId: string): Promise<void> {
+    const { kv } = this.ctx.storage;
+    if (readHold(kv.get(PRIVATE_HOLD_KEY), Date.now()) === buildId) kv.delete(PRIVATE_HOLD_KEY);
+  }
+
   /** Read-only: the slot, seen from one named run. */
   async routedView(runId: string): Promise<RoutedSlotView> {
     // Closes a record whose end nobody observed, like /status.
@@ -698,7 +756,9 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return {
       holds: run === null ? "none" : run.runId === runId ? "this" : "other",
       starting: !starting ? "none" : this.gate.runId === runId ? "this" : "other",
-      busy: routedSlotBusy({ record: run, running, starting, now: Date.now() }),
+      busy:
+        routedSlotBusy({ record: run, running, starting, now: Date.now() }) ||
+        this.heldFromPublic(runId),
       status: run?.runId === runId ? status : null,
     };
   }
@@ -720,7 +780,10 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     const record = await this.store().get();
     const { running } = this.container();
     const { starting } = this.gate;
-    if (routedSlotBusy({ record, running, starting, now: Date.now() }))
+    if (
+      routedSlotBusy({ record, running, starting, now: Date.now() }) ||
+      this.heldFromPublic(spec.runId)
+    )
       return { ok: false, error: starting && this.gate.runId === spec.runId ? "starting" : "busy" };
     if (claim !== null) {
       const { kv } = this.ctx.storage;
@@ -806,7 +869,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   }
 }
 
-interface PipelineStub extends RoutedSlotBackend, PermitLedger {
+interface PipelineStub extends RoutedSlotBackend, PrivateSlotBackend, PermitLedger {
   costState(): Promise<ReturnType<typeof viewPermits>>;
   settlePermits(): Promise<void>;
   snapshotFor(runId: string): Promise<SnapshotLookup>;

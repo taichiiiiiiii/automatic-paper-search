@@ -79,6 +79,13 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["PipelineContainer"]
+    },
+    // #1203: the ledger of private builds (design 58 §5.4). No binding here or
+    // anywhere: nothing can call it yet. Once this is deployed, `wrangler rollback`
+    // can not go back past it (runbook, 「非公開の生成の台帳」).
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PrivateLedger"]
     }
   ],
   // #845: each shadow run's output tree (lineage.json + side files, the

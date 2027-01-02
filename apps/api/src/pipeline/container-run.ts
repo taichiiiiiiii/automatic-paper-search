@@ -198,7 +198,7 @@ export interface PipelineRunRecord {
   stoppedUnconfirmedAt?: number;
   /** #1108: started by RoutedRuns (routed-runs.ts), for this request; its
    * ceiling is PIPELINE_ROUTED_MAX_RUN_MS. Absent for an operator's run. */
-  routed?: { request_id: string };
+  routed?: { request_id: string; private?: true };
 }
 
 /**
@@ -517,6 +517,8 @@ export type StartResult =
         error:
           | "already_running"
           | "starting"
+          /** #1203: a private build holds this slot. */
+          | "busy"
           | "run_id_used"
           | "snapshot_missing"
           | "stop_required"
@@ -558,6 +560,11 @@ export type PermitRefusal =
   | { status: 429; body: { ok: false; error: "cost_ceiling" } }
   | { status: 503; body: { ok: false; error: "cost_permit_unavailable" } };
 
+/** #1203: why a start may not have this slot (private-pair.ts privateRefusal). */
+export type HoldRefusal =
+  | { status: 409; body: { ok: false; error: "busy" } }
+  | Extract<PermitRefusal, { status: 503 }>;
+
 /** #1194: the start's side of the cost permit (cost-permit.ts SlotPermits). Only
  * `take` can stop a start; nothing here throws. */
 export interface StartPermit {
@@ -598,6 +605,8 @@ export async function startPipelineRun(
     stepTimeoutMs?: number;
     /** #1194: absent only while the switch is off. */
     permit?: StartPermit;
+    /** #1203: asked inside the start gate, so no hold can come in between. */
+    refusal?: () => Promise<HoldRefusal | null>;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -608,6 +617,8 @@ export async function startPipelineRun(
   gate.starting = true;
   gate.runId = spec.runId;
   try {
+    const refused = (await deps.refusal?.()) ?? null;
+    if (refused !== null) return refused;
     return await startLocked(deps, spec);
   } finally {
     gate.starting = false;
