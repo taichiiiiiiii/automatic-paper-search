@@ -17,7 +17,12 @@
 - `pnpm --filter @paperpilot/accounts test:accounts` … `node:sqlite`（メモリ上）
 - `pnpm --filter @paperpilot/accounts test:accounts-d1` … 同じテストを、`apps/api` の wrangler が持つ手元の D1（workerd）で
 
-どちらも Cloudflare 上の D1 ではない。回線越しの遅れ・途切れ、本番の大きさの制限、Time Travel での復元は、練習用の D1 で確かめる（§5.8）。
+どちらも Cloudflare 上の D1 ではない。**本物の練習用の D1** で流すのは、次の 2 つ（#1205）。中身を全部消すので、ID を手で渡さないと動かず、CI では止まる。使い方・復元・実測は `docs/migration/p5-runbook.md` の「運用: アカウントの練習用の D1」。
+
+- `practice:d1` … 同じテストと、本物だけの確かめ（同時の依頼・読み書きの行の数・応答の時間）
+- `practice:clean` … 必ず最後に。空にして、移行を当て直す
+
+コードと移行に `PRAGMA` を書かない。D1 では要求が終わっても残り、`ignore_check_constraints` は全員の `CHECK` を切ってしまう。
 
 `test` という名前の script を置かないのは、`pnpm -r test` を数える本番の公開の関門（`pages-release.yml`）に入れないため。依存を足していないのは、`pnpm-lock.yaml` を変えると生成の Container の配備が要るため。
 

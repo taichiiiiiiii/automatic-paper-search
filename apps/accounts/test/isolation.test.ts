@@ -90,6 +90,7 @@ describe("the accounts package is in nothing that is live", () => {
     expect(hits).toEqual([".github/workflows/tests.yml"]);
     for (const line of read(".github/workflows/tests.yml").split("\n")) {
       if (line.includes("@paperpilot/accounts")) {
+        // Only these two: `practice:*` empties a real database.
         expect(line).toMatch(/run: pnpm --filter @paperpilot\/accounts test:accounts(-d1)?$/);
       }
     }
@@ -110,6 +111,12 @@ describe("rules for the code here", () => {
     expect(sources.filter((f) => /SET\s+role\b/i.test(read(f)))).toEqual([
       "apps/accounts/src/operator/role.ts",
     ]);
+  });
+
+  it("never uses PRAGMA: on D1 it stays on for everybody, and one turns the CHECKs off", () => {
+    const migrations = ours.filter((f) => f.startsWith("apps/accounts/migrations/"));
+    expect(migrations.length).toBeGreaterThan(1);
+    for (const f of [...sources, ...migrations]) expect(read(f), f).not.toMatch(/\bPRAGMA\b/i);
   });
 
   it("nothing but tests imports the operator's command, the generation side or a log", () => {

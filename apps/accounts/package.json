@@ -7,6 +7,8 @@
   "scripts": {
     "test:accounts": "vitest run",
     "test:accounts-d1": "ACCOUNTS_TEST_DB=d1 vitest run",
+    "practice:d1": "ACCOUNTS_TEST_DB=practice vitest run --exclude test/practice/clean.practice.ts",
+    "practice:clean": "ACCOUNTS_TEST_DB=practice vitest run test/practice/clean.practice.ts",
     "typecheck": "tsc -p tsconfig.json"
   }
 }

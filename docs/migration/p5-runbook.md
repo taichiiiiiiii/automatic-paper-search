@@ -2771,6 +2771,73 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 - **通した後**: `--allow-left-out` で公開した版は、抜けた ID の記録を公開物にも `meta.completeness` にも残さない（関係キャッシュの `left_out` は残るので、次の作り直しでも同じ関門が同じ公開ノードを見る。消えたノードはもう公開版に無いので止まらない）。何を通したかは Issue（#913 か新しい Issue）にテーマ・消えた ID・確かめた結果を書いておく。監査済みテーマなら R2-37 の `allow_reaudit` も要る。
 - 取り寄せ直して家系図に戻すか（公開の中身が変わる）は #913 のオーナー判断。決まるまではこの手順で止めて知らせる。
 
+## 運用: アカウントの練習用の D1（設計 58、#1205）
+
+アカウントの表を、本物の D1 で試すための手順。**使ってよいのは練習用だけ**: 名前 `paperpilot-accounts-practice`、ID `a33f5acf-16f2-4b7e-b23e-e1e10b71e177`（APAC）。本番用はまだ無い。見本の値だけを入れ、個人の情報と本物のハッシュの鍵は入れない。CI からは使わない。
+
+### テストを本物で流す
+
+中身を全部消しながら流す。ID を手で渡さないと動かず、名前と ID が合わない時と CI の中では止まる。Worker は配備しない（手元の処理から wrangler の remote binding でつなぐ。つなぐ間だけ、Cloudflare 側に一時の preview ができる）。
+
+```sh
+. ~/.hermes/scripts/node22.sh
+export ACCOUNTS_PRACTICE_ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
+pnpm --filter @paperpilot/accounts practice:d1     # 全部のテスト + 本物だけの確かめ。約 10 分
+pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にして、移行を 2 回当て、行の数を見る。約 15 秒
+```
+
+`practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の 2 行（wrangler の当てた記録）だけ。
+
+### 移行を手で当てる
+
+`apps/accounts` には wrangler の設定を置かない（本番の束に入らないことをテストで見ている）。作業用のフォルダーに `migrations/` を写し、次の `wrangler.json` を置いて、そこで流す。
+
+```json
+{"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"paperpilot-accounts-practice","database_id":"a33f5acf-16f2-4b7e-b23e-e1e10b71e177"}]}
+```
+
+```sh
+DB=paperpilot-accounts-practice
+WR=<リポジトリ>/apps/api/node_modules/.bin/wrangler
+$WR d1 info $DB --json                          # 書く前に毎回、uuid が上の ID か見る
+$WR d1 migrations apply $DB --remote            # 2 回目は No migrations to apply
+```
+
+途中で失敗した移行は、その 1 本が全部取り消される（確かめた）。
+
+### 時点の復元（Time Travel）
+
+```sh
+$WR d1 time-travel info $DB --json                       # 1. 変える前に、今の印（bookmark）を控える
+$WR d1 time-travel restore $DB --bookmark=<控えた印>      # 2. 戻す。答えの previous_bookmark も控える
+$WR d1 execute $DB --remote --command "SELECT count(*) FROM users"   # 3. 中身を確かめる
+$WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すのをやめる時
+```
+
+- 実測: 戻す命令は 3.5〜3.9 秒（wrangler の起動と ID の確かめを含む）、その後の最初の読みは 2.0〜2.7 秒（同じく起動を含む）。DB は 0.24 MB。大きい DB の時間は測っていない。
+- **時刻（`--timestamp`）では戻さない。** 08:38:44 を渡すと、08:36:44 を渡した時と同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。印が無い時だけ使い、戻した後に必ず中身を見る。
+- 戻すのは DB の全部。戻した後の当て直しは、設計 58 §5.9 の順（先に今の管理者、その後で控えを古い順）。
+- 戻せる回数は、10 分に 10 回まで（Cloudflare の文書）。
+
+### 実測（2027-01-02）
+
+1 回の操作で読む行・書く行。「1,000 人」は、家系図・セッション・件数が 1 人 1 つずつ入った時。
+
+| 操作 | 読む（空に近い） | 読む（1,000 人） | 書く |
+|---|---|---|---|
+| アカウントの作成 | 9 | 9 | 4 |
+| セッションを作る ／ 確かめる | 1 ／ 2 | 1 ／ 2 | 5 ／ 0 |
+| 依頼 | 20 | 25 | 7 |
+| 生成の開始 | 3 | 3 | 4 |
+| 生成の完成（論文 100 本） | 526 | 1,526 | 313 |
+| 一覧 ／ 1 件を開く | 103 ／ 102 | 104 ／ 102 | 0 |
+| 1 件の削除 ／ 退会 | 11 ／ 21 | 11 ／ 23 | 5 ／ 5 |
+| 利用の停止 | 40 | 44 | 6 |
+| 掃除（15 分 ／ 1 時間 ／ 1 日） | 1 ／ 10 ／ 13 | 1,001 ／ 1,009 ／ 2,013 | 0 |
+
+- 月の込みの枠は、読み 250 億行・書き 5,000 万行。家系図 1 件の依頼から完成までの書き込みは約 320 行なので、この操作だけなら追加の費用は出ない【計算】。
+- SQL の時間は、どの操作も 0.2〜2.1 ms。手元の Mac からの往復は、1 回の真ん中が約 90 ms、95% が 92〜105 ms（DB は香港で答えた）。Worker から見た時間は、まだ測っていない。
+
 ## 実施記録
 
 | 日時（JST） | 段階 | 結果 |

@@ -23,7 +23,7 @@ import {
   sweepHeldCharges,
   withdrawRequest,
 } from "../src/index.js";
-import { ON_D1, REPO_ROOT, sql } from "./support/db.js";
+import { REPO_ROOT, sql } from "./support/db.js";
 import { asked, join, NOW, newWorld, resultFor } from "./support/world.js";
 
 // By a name that the type check does not follow: that file needs the Workers' types,
@@ -91,6 +91,8 @@ async function play(seed: number) {
   const holds: [string | null, string | null] = [null, null];
   const running = new Set<string>();
   const stopped = new Set<string>();
+  /** The requests that got a Container, whatever the ledger says later. */
+  const launched = new Set<string>();
   let publicBusy = false;
   const release = (build: string) => {
     for (const i of [0, 1] as const) if (holds[i] === build) holds[i] = null;
@@ -130,6 +132,9 @@ async function play(seed: number) {
             if (running.has(build_id)) return { ok: true as const };
             if (r() < 0.15) return no("cost_permit_unavailable", true);
             running.add(build_id);
+            for (const [key, row] of kv.map)
+              if ((row as { build_id?: string }).build_id === build_id)
+                launched.add(key.slice("row:".length));
             return { ok: true as const };
           }),
         verify: () => wire(() => ({ ok: true as const })),
@@ -278,6 +283,7 @@ async function play(seed: number) {
     const row = kv.map.get(`row:${id}`) as { state: string; used?: boolean } | undefined;
     const used = row?.used === true;
     if (row !== undefined && row.state !== "ended") wrong.push(`ledger row ${row.state}`);
+    if (launched.has(id) && !used) wrong.push("ran, and not counted");
     // `refunded` is the person's own give-back: the whole count may be used or not.
     if (state === "held" || (state === "spent" && !used) || (state === "released" && used))
       wrong.push(`${state} here, ${used ? "used" : "not used"} there`);
@@ -290,7 +296,7 @@ async function play(seed: number) {
 }
 
 // Hundreds of databases: in memory only. privateLedger.test.ts runs on D1 too.
-it.skipIf(ON_D1)(
+it.skipIf(process.env.ACCOUNTS_TEST_DB)(
   "any order of crashes, lost answers and cancels settles both counts",
   async () => {
     const wrong: unknown[] = [];
