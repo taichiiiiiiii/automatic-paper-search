@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import {
   featureEnv,
   PIPELINE_FEATURES,
+  PIPELINE_MAX_RUN_MS,
   PIPELINE_SHADOW_ONLY_FEATURES,
   parseFeatures,
 } from "../../src/pipeline/container-env.js";
@@ -168,9 +169,10 @@ describe("#1037 summary body cap", () => {
     expect((await wrapper()).RUN_SUMMARY_MAX_BYTES).toBe(MAX_SUMMARY_BYTES);
   });
 
-  it("the largest realistic summary (every block, 8-digit values) fits unchanged", async () => {
+  it("the largest realistic summary (every block, times at the run ceiling) fits unchanged", async () => {
     const { fitRunSummary } = await wrapper();
-    const s = largest(10_800_000);
+    // #1206: a run is stopped after 90 minutes, so no time is longer.
+    const s = largest(PIPELINE_MAX_RUN_MS);
     expect(bytes(s)).toBeLessThanOrEqual(MAX_SUMMARY_BYTES);
     expect(fitRunSummary(s)).toEqual(s);
     expect(parseRunSummary(s)).toEqual(s);

@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as api from "../src/index.js";
+import * as hashKeys from "../src/operator/hash-keys.js";
+import * as restore from "../src/operator/restore.js";
+import * as role from "../src/operator/role.js";
 import { ACCOUNTS_ROOT, apiRequire, REPO_ROOT, statementsOf } from "./support/db.js";
 
 /** Nothing that runs in production contains this package (#1195). */
@@ -105,10 +108,11 @@ describe("the accounts package is in nothing that is live", () => {
 describe("rules for the code here", () => {
   const sources = ours.filter((f) => f.startsWith("apps/accounts/src/"));
 
-  it("never uses REPLACE, and sets a role in one file only", () => {
+  it("never uses REPLACE, and sets a role in the operator's files only", () => {
     expect(sources.length).toBeGreaterThan(10);
     for (const f of sources) expect(withoutComments(read(f)), f).not.toMatch(/\bREPLACE\b/);
     expect(sources.filter((f) => /SET\s+role\b/i.test(read(f)))).toEqual([
+      "apps/accounts/src/operator/restore.ts",
       "apps/accounts/src/operator/role.ts",
     ]);
   });
@@ -128,12 +132,12 @@ describe("rules for the code here", () => {
     }
   });
 
-  it("the index has no unguarded move of a person and no operator's key command", () => {
+  it("the index has no unguarded move of a person and nothing of the operator's", () => {
     const names = Object.keys(api);
     expect(names).toContain("resolveSubject");
-    for (const name of ["moveSubject", "registerHashKey", "retireHashKey"]) {
-      expect(names).not.toContain(name);
-    }
+    const operators = [hashKeys, restore, role].flatMap((m) => Object.keys(m));
+    expect(operators.length).toBeGreaterThan(6);
+    for (const name of ["moveSubject", ...operators]) expect(names).not.toContain(name);
   });
 
   it("the splitter of the tests keeps a trigger in one piece", () => {

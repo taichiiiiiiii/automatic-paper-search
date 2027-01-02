@@ -34,6 +34,16 @@ const apiRequire = createRequire(
   join(dirname(fileURLToPath(import.meta.url)), "../../../api/package.json"),
 );
 
+/** What only the child gets. */
+export const childEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  // Answers wrangler's questions with yes.
+  CI: "1",
+  WRANGLER_SEND_METRICS: "false",
+  // Its log file would keep everything it prints, the login token too.
+  WRANGLER_WRITE_LOGS: "false",
+});
+
 /** apps/api's wrangler, in a folder that holds only a practice config. */
 export function wrangler(cwd: string, ...args: string[]): string {
   const cli = join(dirname(apiRequire.resolve("wrangler/package.json")), "bin/wrangler.js");
@@ -42,8 +52,7 @@ export function wrangler(cwd: string, ...args: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
-    // CI=1 answers wrangler's questions with yes. It is set for the child only.
-    env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+    env: childEnv(process.env),
   });
 }
 

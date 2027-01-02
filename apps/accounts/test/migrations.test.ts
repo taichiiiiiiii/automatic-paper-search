@@ -30,6 +30,7 @@ useDatabases();
 const PINNED: Record<string, string> = {
   "0001_init.sql": "36ed95cfbbee7d643f14aa2cfd6711cb7bcfb213b651268195cad4c361b31dce",
   "0002_admin.sql": "5cb8a53ae4d2f44e883f839b9c93f5806270f34a69393cf2407f0056263e6bbd",
+  "0003_guards.sql": "dfc3454f532b8f19c3a88b219e60fcbaf5899fedac1be18f2c4e3dcc82e6bb30",
 };
 
 const FIRST_TABLES = [
@@ -104,12 +105,14 @@ describe("migrations", () => {
     await deleteAccount(db, b.id, NOW);
     const before = await dump(db);
     expect(before.length).toBeGreaterThan(10);
-    await migrate(db, "0002_admin.sql");
-    expect(await dump(db)).toEqual(before);
+    for (const m of MIGRATIONS.slice(1)) {
+      await migrate(db, m);
+      expect(await dump(db), m).toEqual(before);
+    }
     expect(await sql(db, "PRAGMA foreign_key_check")).toEqual([]);
   });
 
-  it("the person's own paths work before and after 0002", async () => {
+  it("the person's own paths work before and after each migration", async () => {
     for (const last of MIGRATIONS) {
       const world = await newWorld(last);
       const person = await joinUp(world, "sub-a");

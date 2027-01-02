@@ -52,6 +52,11 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
     "containerGateCode.ts: the image code form's stderr line prefix grepped by container-image.yml (#1027)",
   PAPERPILOT_RUN_CODE_SMOKE:
     "containerRunCodeSmokeCli.ts: stdout line prefix of the wrapper's image-form smoke, grepped by container-image.yml (#1032)",
+  // #1206: unlike the others this is a setting (the operator's switch back to
+  // the waiting walk). It belongs in `.env.example`; its PR could not edit
+  // `data/`. Move it there with the next change of that file.
+  PAPERPILOT_ARXIV_BACKGROUND:
+    "theme/arxivBackground.ts: on unless `off`; the workflows pass a repository variable (#1206)",
   // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
   // paths verbatim even when unchanged. The "Package exact ... candidate"
   // step of each generator workflow's generate job sets it, so a

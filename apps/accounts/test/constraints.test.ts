@@ -147,8 +147,8 @@ const TYPES: Record<string, string> = {
   "a blob in a TEXT column": "INSERT INTO sessions VALUES (x'00','b',1,'d',9)",
 };
 
-async function seed(): Promise<Db> {
-  const world = await newWorld();
+async function seed(last?: string): Promise<Db> {
+  const world = await newWorld(last);
   const { db } = world;
   await sql(db, USER("'a'", "'A'", "'x'", "'admin'"));
   await sql(db, USER("'b'", "'B'"));
@@ -177,8 +177,12 @@ async function seed(): Promise<Db> {
 }
 
 /** Each statement is refused for its own reason, and none leaves a trace. */
-async function refuseAll(attempts: Array<[string, string]>, reason: RegExp): Promise<void> {
-  const db = await seed();
+async function refuseAll(
+  attempts: Array<[string, string]>,
+  reason: RegExp,
+  last?: string,
+): Promise<void> {
+  const db = await seed(last);
   const before = await dump(db);
   const wrong: string[] = [];
   for (const [name, text] of attempts) {
@@ -211,14 +215,19 @@ describe("the schema refuses", () => {
 
   it("what a CHECK forbids", () => refuseAll(Object.entries(CHECKS), /CHECK constraint failed/));
 
-  it("a second row where one is allowed", () =>
-    refuseAll(Object.entries(UNIQUES), /UNIQUE constraint failed/));
+  // From 0003 on, the triggers against REPLACE answer before most of the keys.
+  const guarded = /UNIQUE constraint failed|row_exists|request_owner_is_fixed|append_only/;
 
-  it("a key twice", () =>
-    refuseAll(
-      Object.entries(KEYS).map(([t, [twice]]) => [t, twice]),
-      /UNIQUE constraint failed|audit_is_append_only/,
-    ));
+  it("a second row where one is allowed", async () => {
+    await refuseAll(Object.entries(UNIQUES), /UNIQUE constraint failed/, "0002_admin.sql");
+    await refuseAll(Object.entries(UNIQUES), guarded);
+  });
+
+  it("a key twice", async () => {
+    const twice = Object.entries(KEYS).map(([t, [text]]) => [t, text] as [string, string]);
+    await refuseAll(twice, /UNIQUE constraint failed|audit_is_append_only/, "0002_admin.sql");
+    await refuseAll(twice, guarded);
+  });
 
   it("a row without its key, in the tables without a row number", () =>
     refuseAll(

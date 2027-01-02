@@ -1348,6 +1348,37 @@ start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を�
    `ok: true`、`data_commit` = `base_tip` = T、`files` のパスと sha256 が R2 の `shadow/shadow-0/<runId>/gate.json` の `files` と同じ。object は `objects/sha256/<sha256>` で `wrangler r2 object get` できる。
 5. 後片付けは上と同じ（`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。影のバケットの `objects/`・`releases/` は追記だけで消さない（版の記録）。
 
+### arXiv のページを横で読む（#1206）: 戻し方と測り方
+
+家系図をたどる処理は、arXiv のページを待たずに先へ進む（設計 54 §3.12）。既定で on。できる家系図は、同じ答えなら on と off で同じ（例外は §3.12 の表の「使わなかった先読みが断られた時」だけ）。**関門のコードの組（drift set）が変わるので、merge の後に `pipeline-deploy.yml` が要る。** それまで Container は前の image のまま動く。
+
+**前の動きに戻す**（☐ 承認。image は作り直さない。次に始まる run から効く）:
+
+- **切り替えは、動いている Container が 0 台で、開いている依頼が無い時だけ。切り替えた直後の最初の run は数えない。** secret を入れる・消すと Worker の版が増え、Durable Object が作り直されるので、動いている run が壊れることがある（設計 57）。両方の slot が `running: false` であることを先に見る。消して on に戻す時も同じ。
+- Container: `cd apps/api && printf %s off | pnpm exec wrangler secret put PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。もう一度 on にするのは `pnpm exec wrangler secret delete PIPELINE_ARXIV_BACKGROUND -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。ちょうど `off` の時だけ効く。deploy では変わらない。
+- GitHub: `gh variable set PAPERPILOT_ARXIV_BACKGROUND --body off`。戻すのは `gh variable delete PAPERPILOT_ARXIV_BACKGROUND`。
+- 確かめ方: on の run のログには `arxiv html background: pairs=… waited=… replaced=… walk_blocked_s=…` の 1 行があり、`timing.cli.phases_ms` に `arxiv_wait` がある。off なら両方とも無い。
+
+**merge の後の順番**（☐ 承認）: ほかの merge を止める → merge → 動いている Container が 0 台で開いている依頼が無い時に `pipeline-deploy.yml` → image が develop と合っていることと、secret `PIPELINE_ARXIV_BACKGROUND` が無いことを確かめる → 下の練習。新しいテーマの受付は止めたままにする。
+
+**測り方**（☐ 承認。deploy の後。公開しない練習で、1 分野ずつ、同時に 1 本だけ）: Neural Architecture Search → Meta-Learning → Image Super-Resolution。前の記録がある 3 分野で、縮みが大きい・中くらい・ほとんど無い見込みの順。
+
+1. すぐ下の「早めの S2 先読みの A/B（#1037）」と同じ形の body で、`--theme` を替え、`features` から `s2_readahead_early` を外す。deploy の直後と、切り替えるたびに、その後の最初の run は数えない。
+2. 1 分野につき off と on を交互に 2 組以上。1 本ずつでは安全かどうかしか分からず、速さは決められない。off は上の secret で、上の条件を守って切り替える（本番の run にも効く）。終わったら必ず消す。
+3. 比べるもの（S2 の 429 の回り方で 1 本ごとに数十秒ゆれるので、1 組では決めない）:
+   - on の run に、ログの `arxiv html background:` の行（`pairs`・`waited`・`replaced`）と `phases_ms.arxiv_wait` がある。
+   - `arxiv_pages` とページの一覧（結果の `arxiv_requests`）を off の run と比べる。`sent_ms` の間隔が全部 15 秒以上。
+   - 点・辺・強い関係とその引用文の違いを、off どうしの違いと比べる。
+   - たどり終わった時刻（`phases_ms` の `seeds` から `cross_node` までと `arxiv_wait` の合計）、`arxiv_blocked_ms`、`s2_walk_ms`、`s2_429`、`s2_backoff_429_ms`、`summary.duration`。
+   - V の準備が終わった時刻から A の終わりまでの余り（A が早くなる分、減る）。`oom_kills` が 0。
+4. 止める決まり:
+   - **すぐ off にする**（新しい run を始めず、動いている run を止めるか終わるのを待ち、上の条件がそろってから切り替える）: 間隔が 15 秒を切る。同じページを 2 回送る。使ったページが 10 を超える。断られた後に arXiv に送る。ページの答えが同じなのに、off の run にある強い関係が on で消える。
+   - **止めて調べる**: A が失敗する、時間切れになる。V が A の出したものを不合格にする。
+   - **off にして #1206 に書く**: 組ごとの差の中央値が 10 秒未満。同じ分野が何度も遅くなる。
+   - **その日の練習をやめる**: arXiv が 429 か 403 を返した。やり直さない。
+   - **例外**: 先読みが断られた run（ログの `arxiv html: prefetch of … answered …`、または `arxiv_requests` で `why` が `prefetch`、`status` が 429・403・5xx のもの）を含む組は、`arxiv_pages` が増えたことや遅くなったことを理由に off にしない。10 ページの中で、前より多く読み、時間が延びることがある（設計 54 §3.12）。この組は速さの中央値にも入れない。間隔・2 回送り・上限・断られた後に送らないことの決まりは、この組にも当てはまる。
+5. 途中の版（S5）の判断には、on の run の `phases_ms.arxiv_wait` を使う。途中の版が完成より早く出せるのは、この長さまで。今までの目安は「中央値で 40 秒以上縮むなら進める」。
+
 ### 早めの S2 先読みの A/B（#1037）
 
 descendants の組を最初から S2 の先読みに渡すスイッチ `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS`（既定 off）を、影の run だけで on にして時間を比べる。先読みは答えをためるだけなので、同じ答えなら出力は on/off で同じ（`s2ReadAheadEarly1037.test.ts`）。offline の再生（snapshot）では CLI が必ず off にする。
@@ -2788,41 +2819,87 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 ```sh
 . ~/.hermes/scripts/node22.sh
 export ACCOUNTS_PRACTICE_ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
-pnpm --filter @paperpilot/accounts practice:d1     # 全部のテスト + 本物だけの確かめ。約 10 分
-pnpm --filter @paperpilot/accounts practice:clean  # 必ず最後に。空にして、移行を 2 回当て、行の数を見る。約 15 秒
+pnpm --filter @paperpilot/accounts practice:d1; pnpm --filter @paperpilot/accounts practice:clean
 ```
 
-`practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の 2 行（wrangler の当てた記録）だけ。
+- 新しい移行を当てる時は、先に下の「移行を手で当てる」を流し、**`OK` が出た後に**だけ流す。
+- `practice:d1` は、全部のテストと、本物だけの確かめ。約 10 分。
+- `practice:clean` は、**必ず最後に**流す。`;` でつないであるので、`practice:d1` が失敗しても続けて流れる。Ctrl+C で止めた時は、`practice:clean` だけを手で流す。空にして、移行を 2 回当て、行の数を見る。約 15 秒。
+- **1 つずつ流す。** 同じ DB を空にしながら使うので、2 つ同時には流さない。流している間は、ほかの端末でも wrangler を使わない。ログインの更新は前のものを無効にするので、2 つが同時に更新すると、この Mac がログアウトになりうる【推定】。
+- `practice:*` は、初めに 1 回だけ `wrangler auth token` でログインを読み（古ければここで更新し）、残りは全部それを使う。画面にも、wrangler の記録のファイル（`~/Library/Preferences/.wrangler/logs/`）にも書かない。途中で期限が切れて 401 になったら、もう一度流す。
+- `wrangler gave no token` で止まったら、ログインが切れている。`wrangler login` をしてから流し直す。**わけを調べるために `wrangler auth token` を手で流さない**（ログインの値が画面と記録のファイルに残る）。
+
+`practice:clean` の後に残る行は、`settings` の初めの 1 行（移行が入れる。受付は閉）と、`d1_migrations` の行（wrangler の当てた記録。移行 1 本に 1 行）だけ。
 
 ### 移行を手で当てる
 
-`apps/accounts` には wrangler の設定を置かない（本番の束に入らないことをテストで見ている）。作業用のフォルダーに `migrations/` を写し、次の `wrangler.json` を置いて、そこで流す。
-
-```json
-{"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"paperpilot-accounts-practice","database_id":"a33f5acf-16f2-4b7e-b23e-e1e10b71e177"}]}
-```
+`apps/accounts` には wrangler の設定を置かない（本番の束に入らないことをテストで見ている）。作業用のフォルダー（`$D`）に `migrations/` と、練習用の DB だけを書いた `wrangler.json` を置いて、そこで流す。リポジトリの一番上で流す。
 
 ```sh
+. ~/.hermes/scripts/node22.sh
+WR=$PWD/apps/api/node_modules/.bin/wrangler
 DB=paperpilot-accounts-practice
-WR=<リポジトリ>/apps/api/node_modules/.bin/wrangler
-$WR d1 info $DB --json                          # 書く前に毎回、uuid が上の ID か見る
-$WR d1 migrations apply $DB --remote            # 2 回目は No migrations to apply
+ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
+D=$(mktemp -d)
+cp -R apps/accounts/migrations "$D/"
+printf '{"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"%s","database_id":"%s"}]}' "$DB" "$ID" > "$D/wrangler.json"
+(cd "$D" && "$WR" d1 info "$DB" --json | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(d.uuid===process.argv[1]&&d.name===process.argv[2]?0:1)' "$ID" "$DB" && "$WR" d1 time-travel info "$DB" --json && "$WR" d1 migrations list "$DB" --remote && "$WR" d1 migrations apply "$DB" --remote && "$WR" d1 migrations apply "$DB" --remote && echo OK) || echo STOP
 ```
+
+- 名前か ID が違う時と、どれかが失敗した時は、そこで止まって `STOP` が出る。その先は流さない。
+- 途中に出る印（bookmark）を控える。
+- `apply` は、当てる前に聞いてくる。一覧が思ったものと違えば Ctrl+C で止める。2 回目は `No migrations to apply`。
 
 途中で失敗した移行は、その 1 本が全部取り消される（確かめた）。
 
 ### 時点の復元（Time Travel）
 
+上の `WR`・`DB`・`D` がある端末で流す。変える前に、今の印（bookmark）を控える。
+
 ```sh
-$WR d1 time-travel info $DB --json                       # 1. 変える前に、今の印（bookmark）を控える
-$WR d1 time-travel restore $DB --bookmark=<控えた印>      # 2. 戻す。答えの previous_bookmark も控える
-$WR d1 execute $DB --remote --command "SELECT count(*) FROM users"   # 3. 中身を確かめる
-$WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すのをやめる時
+cd "$D"
+$WR d1 time-travel info $DB --json
 ```
 
+戻す。`MARK` に控えた印を入れる。答えの `previous_bookmark` も控え、中身を確かめる。
+
+```sh
+MARK=控えた印
+$WR d1 time-travel restore $DB --bookmark=$MARK
+$WR d1 execute $DB --remote --command "SELECT count(*) FROM users"
+```
+
+戻すのをやめる時は、`MARK` に `previous_bookmark` を入れて、同じ `restore` を流す。
+
 - 実測: 戻す命令は 3.5〜3.9 秒（wrangler の起動と ID の確かめを含む）、その後の最初の読みは 2.0〜2.7 秒（同じく起動を含む）。DB は 0.24 MB。大きい DB の時間は測っていない。
-- **時刻（`--timestamp`）では戻さない。** 08:38:44 を渡すと、08:36:44 を渡した時と同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。印が無い時だけ使い、戻した後に必ず中身を見る。
-- 戻すのは DB の全部。戻した後の当て直しは、設計 58 §5.9 の順（先に今の管理者、その後で控えを古い順）。
+- **控えた印があれば、印で戻す。** 時刻で聞くと、その時刻か、それより前でいちばん近い印が返る。練習では、08:38:44 と 08:36:44 に同じ印が返り、その間の移行も書き込みも無い状態に戻った。5 分後に聞き直しても同じ印だった。
+- 戻すのは DB の全部で、当てた移行の記録・ハッシュの鍵の版・`settings` も戻る。戻したら、行を当て直す前に、`migrations list` を見て足りない移行を当て、足りない鍵の版を登録する。当て直しの順番と、先に写しておくもの・止めておくものは、設計 58 §5.9。
+
+**印をだれも控えていなかった時**（思いがけない事故）
+
+1. 事故の直前の時刻（UTC）を `AT` に入れて、印を聞いて控える。まだ何も変わらない。
+
+   ```sh
+   AT=2027-01-02T08:38:44Z
+   $WR d1 time-travel info $DB --timestamp=$AT --json
+   ```
+
+2. 時刻ではなく、返った印を `MARK` に入れて戻す。`previous_bookmark` も控える。
+
+   ```sh
+   MARK=返った印
+   $WR d1 time-travel restore $DB --bookmark=$MARK
+   ```
+
+3. 表の形はどこまでか、中身は思った時点かを見る。
+
+   ```sh
+   $WR d1 migrations list $DB --remote
+   $WR d1 execute $DB --remote --command "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM lineages) AS lineages, (SELECT max(at) FROM deletions) AS last_log"
+   ```
+
+4. 違えば、`MARK` に `previous_bookmark` を入れて元に戻し、`AT` を変えて 1 から。
+
 - 戻せる回数は、10 分に 10 回まで（Cloudflare の文書）。
 
 ### 実測（2027-01-02）
@@ -2835,7 +2912,7 @@ $WR d1 time-travel restore $DB --bookmark=<previous_bookmark>        # 戻すの
 | セッションを作る ／ 確かめる | 1 ／ 2 | 1 ／ 2 | 5 ／ 0 |
 | 依頼 | 20 | 25 | 7 |
 | 生成の開始 | 3 | 3 | 4 |
-| 生成の完成（論文 100 本） | 526 | 1,526 | 313 |
+| 生成の完成（論文 100 本。0003 と、読む行を減らす直しの前） | 526 | 1,526 | 313 |
 | 一覧 ／ 1 件を開く | 103 ／ 102 | 104 ／ 102 | 0 |
 | 1 件の削除 ／ 退会 | 11 ／ 21 | 11 ／ 23 | 5 ／ 5 |
 | 利用の停止 | 40 | 44 | 6 |

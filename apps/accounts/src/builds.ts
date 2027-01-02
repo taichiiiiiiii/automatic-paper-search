@@ -146,8 +146,8 @@ export async function finishBuild(
         db,
         `UPDATE lineages SET result_id = :resultId
          WHERE ${saved}
-           AND EXISTS (SELECT 1 FROM requests w WHERE w.id IN (${waiting})
-             AND w.lineage_id = lineages.id AND w.user_id = lineages.user_id)`,
+           AND (id, user_id) IN (SELECT w.lineage_id, w.user_id FROM requests w
+             WHERE w.id IN (${waiting}))`,
         at,
       ),
       q(

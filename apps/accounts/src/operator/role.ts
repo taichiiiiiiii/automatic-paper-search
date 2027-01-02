@@ -24,6 +24,20 @@ export function describeAccount(db: Db, accountNo: string): Promise<AccountSumma
   );
 }
 
+export interface Approval {
+  reason: string;
+  /** The issue with the owner's approval. */
+  issue: number;
+}
+
+/** What the audit row says; throws without a reason and an issue. */
+export function approvedReason({ reason, issue }: Approval): string {
+  const text = reason.trim();
+  if (text === "" || text.length > 200) throw new RangeError("a reason is needed (1-200)");
+  if (!Number.isInteger(issue) || issue <= 0) throw new RangeError("issue number");
+  return `#${issue} ${text}`;
+}
+
 export type RoleOutcome = "changed" | "refused";
 
 /**
@@ -38,18 +52,13 @@ export async function setRole(
     /** The number typed a second time. */
     confirmAccountNo: string;
     role: "user" | "admin";
-    reason: string;
-    /** The issue with the owner's approval. */
-    issue: number;
-  },
+  } & Approval,
 ): Promise<RoleOutcome> {
   const { accountNo, role } = input;
-  const reason = input.reason.trim();
   if (!ACCOUNT_NO.test(accountNo)) throw new RangeError("account number");
   if (accountNo !== input.confirmAccountNo) throw new RangeError("the two numbers differ");
   if (role !== "user" && role !== "admin") throw new RangeError("role");
-  if (reason === "" || reason.length > 200) throw new RangeError("a reason is needed (1-200)");
-  if (!Number.isInteger(input.issue) || input.issue <= 0) throw new RangeError("issue number");
+  const reason = approvedReason(input);
   const allowed = `u.account_no = :accountNo AND u.role <> :role AND CASE :role
     WHEN 'admin' THEN EXISTS (SELECT 1 FROM identities WHERE user_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM identities i
@@ -58,7 +67,7 @@ export async function setRole(
     ELSE (SELECT count(*) FROM users WHERE role = 'admin') > 1 END`;
   const at = { accountNo, role };
   const mine = `user_id IN (SELECT u.id FROM users u WHERE ${allowed})`;
-  const audit = { ...at, reason: `#${input.issue} ${reason}` };
+  const audit = { ...at, reason };
   const results = await batch(db, [
     q(
       db,
