@@ -23,7 +23,7 @@ CREATE TABLE identities (                           -- ログインの方法。�
   user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at   INTEGER NOT NULL,
   PRIMARY KEY (provider, subject_hash)
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で消されないように
 CREATE INDEX identities_user ON identities(user_id);
 
 CREATE TABLE sessions (
@@ -102,7 +102,8 @@ CREATE TABLE lineages (                             -- 持ち主と結果を結�
 CREATE INDEX lineages_result ON lineages(result_id);
 
 CREATE TABLE requests (
-  id         TEXT PRIMARY KEY,
+  id         TEXT PRIMARY KEY,                      -- charges と台帳の番号。画面には渡さない
+  lineage_id TEXT NOT NULL UNIQUE,                  -- 画面の URL の番号。できた家系図の id になる
   user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   build_id   TEXT,                                  -- 同じ生成を 2 人で待てる
   theme_key  TEXT NOT NULL,
@@ -110,7 +111,8 @@ CREATE TABLE requests (
   state      TEXT NOT NULL CHECK (state IN ('waiting','building','failed','cancelled')),
   reason     TEXT,                                  -- 符号だけ
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  CHECK (lineage_id <> id)                          -- 件数の記録から家系図をたどれないように
 ) STRICT;
 CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
 CREATE INDEX requests_build ON requests(build_id);
@@ -217,6 +219,16 @@ CREATE TRIGGER user_rowid_fixed BEFORE UPDATE ON users WHEN NEW.rowid <> OLD.row
 BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
 -- ログインの方法を、別のアカウントへ付け替えない
 CREATE TRIGGER identity_owner_fixed BEFORE UPDATE OF user_id ON identities WHEN NEW.user_id <> OLD.user_id
+BEGIN SELECT RAISE(ABORT, 'identity_owner_is_fixed'); END;
+-- REPLACE は前の行を黙って消す（recursive_triggers が切れていると DELETE の trigger も動かない）。
+-- だから、消される前に動く BEFORE INSERT / BEFORE UPDATE で断る
+CREATE TRIGGER identity_no_take BEFORE INSERT ON identities WHEN EXISTS (
+  SELECT 1 FROM identities WHERE provider = NEW.provider AND subject_hash = NEW.subject_hash
+    AND user_id <> NEW.user_id)
+BEGIN SELECT RAISE(ABORT, 'identity_owner_is_fixed'); END;
+CREATE TRIGGER identity_no_take_update BEFORE UPDATE OF provider, subject_hash ON identities WHEN EXISTS (
+  SELECT 1 FROM identities WHERE provider = NEW.provider AND subject_hash = NEW.subject_hash
+    AND user_id <> OLD.user_id)
 BEGIN SELECT RAISE(ABORT, 'identity_owner_is_fixed'); END;
 
 -- 管理者は停止できない。停止中の人は管理者にできない

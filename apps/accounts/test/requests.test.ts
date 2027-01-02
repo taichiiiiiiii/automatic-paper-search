@@ -69,7 +69,9 @@ describe("counting a request", () => {
       db.batch([
         db.prepare("INSERT INTO charges VALUES ('c2','google','h',1,'2027-01','build','held',1,1)"),
         db
-          .prepare("INSERT INTO requests VALUES ('c2',?,NULL,'speech','speech','waiting',NULL,1,1)")
+          .prepare(
+            "INSERT INTO requests VALUES ('c2','l2',?,NULL,'speech','speech','waiting',NULL,1,1)",
+          )
           .bind(a.id),
       ]),
     ).rejects.toThrow(/UNIQUE/);

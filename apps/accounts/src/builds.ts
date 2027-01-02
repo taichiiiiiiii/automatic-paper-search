@@ -126,8 +126,9 @@ function outcomeOf(results: Array<Array<Record<string, unknown>>>): StoreOutcome
 /**
  * Saves a result that passed every check and gives it to everybody waiting
  * for the build, in one transaction. The requests are deleted and their
- * counts become used. A person who already had this theme keeps one row, which
- * now points at the new version.
+ * counts become used. Each lineage gets the ID its request has carried from
+ * the start; after a rebuild that lineage is there already and now points at
+ * the new version.
  */
 export async function finishBuild(
   db: Db,
@@ -145,20 +146,19 @@ export async function finishBuild(
         db,
         `UPDATE lineages SET result_id = :resultId
          WHERE ${saved}
-           AND user_id IN (SELECT user_id FROM requests WHERE id IN (${waiting}))
-           AND id = (SELECT l.id FROM lineages l JOIN results r ON r.id = l.result_id
-             WHERE l.user_id = lineages.user_id AND r.theme_key = :themeKey
-             ORDER BY l.created_at DESC, l.id LIMIT 1)`,
+           AND EXISTS (SELECT 1 FROM requests w WHERE w.id IN (${waiting})
+             AND w.lineage_id = lineages.id AND w.user_id = lineages.user_id)`,
         at,
       ),
       q(
         db,
         `INSERT INTO lineages (id, user_id, result_id, title, created_at)
-         SELECT lower(hex(randomblob(16))), w.user_id, :resultId, w.title, :now
+         SELECT w.lineage_id, w.user_id, :resultId, w.title, :now
          FROM requests w
          WHERE w.id IN (${waiting}) AND ${saved}
            AND NOT EXISTS (SELECT 1 FROM lineages l
-             WHERE l.user_id = w.user_id AND l.result_id = :resultId)`,
+             WHERE l.user_id = w.user_id
+               AND (l.id = w.lineage_id OR l.result_id = :resultId))`,
         { ...at, now },
       ),
       q(

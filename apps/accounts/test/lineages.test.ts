@@ -34,7 +34,7 @@ describe("only the owner", () => {
     const before = await dump(db);
     for (const id of [lineageId, "no-such-id"]) {
       expect(await openLineage(db, { userId: b.id, lineageId: id })).toBeNull();
-      expect(await deleteLineage(db, { userId: b.id, lineageId: id })).toBe(false);
+      expect(await deleteLineage(db, { userId: b.id, lineageId: id })).toBeNull();
       expect(await cancelRequest(db, { userId: b.id, requestId: id, now: NOW })).toBeNull();
     }
     expect((await listLineages(db, b.id)).map((l) => l.title)).toEqual(["speech"]);
@@ -46,7 +46,7 @@ describe("only the owner", () => {
   it("every statement of lineages.ts has the owner's condition", () => {
     const text = readFileSync(path(ACCOUNTS_ROOT, "src/lineages.ts"), "utf8");
     const statements = text.match(/(["`])(?:SELECT|UPDATE|DELETE|INSERT)[\s\S]*?\1/g) ?? [];
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(7);
     for (const s of statements) expect(s).toMatch(/\buser_id = :userId\b/);
   });
 

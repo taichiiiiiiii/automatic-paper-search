@@ -1,5 +1,5 @@
 import { batch, type Db, first, q } from "./db.js";
-import { newRequestId } from "./ids.js";
+import { newId, newRequestId } from "./ids.js";
 import { MAX_LINEAGES_PER_USER, USER_MONTH_MAX } from "./limits.js";
 import { monthOf, nextMonthStart, SETTLED_AT } from "./time.js";
 
@@ -25,6 +25,11 @@ const OPEN_REQUEST = `EXISTS (SELECT 1 FROM requests
 
 const OWNED = "(SELECT count(*) FROM lineages WHERE user_id = :userId)";
 
+/** The person's lineage of this theme, which a rebuild keeps. */
+const THEIR_LINEAGE = `(SELECT l.id FROM lineages l JOIN results r ON r.id = l.result_id
+  WHERE l.user_id = :userId AND r.theme_key = :themeKey
+  ORDER BY l.created_at DESC, l.id LIMIT 1)`;
+
 const HAS_THEME = `EXISTS (SELECT 1 FROM lineages l JOIN results r ON r.id = l.result_id
   WHERE l.user_id = :userId AND r.theme_key = :themeKey)`;
 
@@ -40,7 +45,13 @@ export type Refusal =
   | "unavailable";
 
 export type CreateRequestResult =
-  | { status: "created"; requestId: string }
+  /**
+   * `lineageId` is the page's address from now until the lineage is deleted.
+   * `requestId` is for the ledger and the generation side only: it stays in
+   * `charges` with the person's hash, so the two must never be stored, logged
+   * or sent out together.
+   */
+  | { status: "created"; requestId: string; lineageId: string }
   | { status: "refused"; reason: Refusal; opensAt?: number };
 
 const TITLE = /^[A-Za-z0-9 _-]{2,80}$/;
@@ -55,7 +66,9 @@ const THEME_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * Next it reserves the whole-service count and the cost in the ledger under
  * the same number, and calls `withdrawRequest` if that is refused.
  *
- * @param rebuild the person asks for a new version of a theme they have.
+ * @param rebuild the person asks for a new version of a theme they have. The
+ * request then carries the ID of the lineage they have, and replaces an
+ * earlier rebuild of it that failed or was cancelled.
  */
 export async function createRequest(
   db: Db,
@@ -65,7 +78,7 @@ export async function createRequest(
   if (!TITLE.test(title)) throw new RangeError("title: 2-80 letters, digits, spaces, _ or -");
   if (!THEME_KEY.test(themeKey) || themeKey.length > 64) throw new RangeError("theme key");
   const requestId = newRequestId();
-  const [, made] = await batch(db, [
+  const [, , made] = await batch(db, [
     q(
       db,
       `INSERT INTO charges
@@ -93,14 +106,24 @@ export async function createRequest(
     ),
     q(
       db,
-      `INSERT INTO requests (id, user_id, theme_key, title, state, created_at, updated_at)
-       SELECT :requestId, :userId, :themeKey, :title, 'waiting', :now, :now
+      `DELETE FROM requests
+       WHERE user_id = :userId AND state IN ('failed', 'cancelled') AND lineage_id = ${THEIR_LINEAGE}
+         AND EXISTS (SELECT 1 FROM charges WHERE id = :requestId)`,
+      { requestId, userId, themeKey },
+    ),
+    q(
+      db,
+      `INSERT INTO requests (id, lineage_id, user_id, theme_key, title, state, created_at, updated_at)
+       SELECT :requestId, COALESCE(${THEIR_LINEAGE}, :newLineageId), :userId, :themeKey, :title,
+         'waiting', :now, :now
        WHERE EXISTS (SELECT 1 FROM charges WHERE id = :requestId)
-       RETURNING id`,
-      { requestId, userId, themeKey, title, now },
+       RETURNING lineage_id`,
+      { requestId, newLineageId: newId(), userId, themeKey, title, now },
     ),
   ]);
-  if (made?.[0]) return { status: "created", requestId };
+  if (made?.[0]) {
+    return { status: "created", requestId, lineageId: made[0].lineage_id as string };
+  }
   const reason = await refusalReason(db, userId, themeKey, input.rebuild === true, now);
   return reason === "user_month_limit"
     ? { status: "refused", reason, opensAt: nextMonthStart(now) }
@@ -230,8 +253,32 @@ export async function cancelRequest(
   return cancelled?.[0] ? (was?.[0]?.state as "waiting" | "building") : null;
 }
 
+/**
+ * Takes a failed or cancelled request off the person's list before the sweep
+ * does. The count was settled when the request ended and is not touched. False
+ * for an open one (cancel it first), a missing one and another person's. After
+ * a rebuild only the request goes; the lineage stays.
+ */
+export async function removeEndedRequest(
+  db: Db,
+  input: { userId: string; lineageId: string },
+): Promise<boolean> {
+  const gone = await first(
+    q(
+      db,
+      `DELETE FROM requests WHERE lineage_id = :lineageId AND user_id = :userId
+         AND state IN ('failed', 'cancelled') RETURNING id`,
+      input,
+    ),
+  );
+  return gone !== null;
+}
+
 export interface RequestView {
+  /** The charge's number: for the Worker, not for the browser. */
   id: string;
+  /** The page's address. */
+  lineage_id: string;
   title: string;
   state: "waiting" | "building" | "failed" | "cancelled";
   reason: string | null;
@@ -243,7 +290,7 @@ export async function listRequests(db: Db, userId: string): Promise<RequestView[
   return (
     await q(
       db,
-      `SELECT id, title, state, reason, created_at FROM requests
+      `SELECT id, lineage_id, title, state, reason, created_at FROM requests
        WHERE user_id = :userId ORDER BY created_at DESC, id`,
       { userId },
     ).all<RequestView>()

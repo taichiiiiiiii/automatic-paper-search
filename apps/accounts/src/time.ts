@@ -27,3 +27,6 @@ export function nextMonthStart(now: number): number {
  */
 export const SETTLED_AT =
   "created_at = unixepoch(month || '-01'), updated_at = min(:now, unixepoch(month || '-01'))";
+
+/** The same by the database's clock, for a caller that has no `now`. */
+export const SETTLED_AT_DB = SETTLED_AT.replace(":now", "unixepoch()");
