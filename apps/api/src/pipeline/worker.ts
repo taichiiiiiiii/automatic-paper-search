@@ -30,7 +30,12 @@
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { type EgressLogEvent, egressSecretsFromEnv } from "../egress/index.js";
-import type { PipelineEnv, PipelineRunSpec, PipelineSlot } from "./container-env.js";
+import {
+  PIPELINE_SLOTS,
+  type PipelineEnv,
+  type PipelineRunSpec,
+  type PipelineSlot,
+} from "./container-env.js";
 import {
   type ContainerControl,
   type PipelineRunRecord,
@@ -46,6 +51,17 @@ import {
   stopPipelineRun,
   tombstonesToPrune,
 } from "./container-run.js";
+import {
+  type PermitAnswer,
+  type PermitAsk,
+  type PermitLedger,
+  type PermitNews,
+  readCostPermit,
+  reportPermit,
+  SlotPermits,
+  takePermit,
+  viewPermits,
+} from "./cost-permit.js";
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
 import {
   type EgressPhase,
@@ -59,6 +75,7 @@ import {
   claimRoutedPair,
   pipelineImageCommit,
   ROUTED_LEDGER_KEY,
+  ROUTED_SOURCE_SLOT,
   ROUTED_STOPS_KEY,
   type RoutedDeps,
   type RoutedLedgerView,
@@ -326,6 +343,56 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     };
   }
 
+  // ---- #1194: the cost permit (cost-permit.ts) ----
+
+  /** This slot's permits; undefined while the switch is off. */
+  private permits(): SlotPermits | undefined {
+    const { mode } = readCostPermit(this.env);
+    if (mode === "off") return undefined;
+    return new SlotPermits({
+      mode,
+      kv: this.ctx.storage.kv,
+      ledger: () => this.permitLedger(),
+      slot: async () => ({
+        record: await this.store().get(),
+        running: this.container().running,
+        ...(this.gate.runId !== undefined ? { starting: this.gate.runId } : {}),
+      }),
+      background: (work) => this.ctx.waitUntil(work),
+      now: Date.now,
+      attempt: () => crypto.randomUUID(),
+      log: (line) => console.log(line),
+    });
+  }
+
+  /** shadow-0's object; itself without a call when this is it. */
+  private permitLedger(): PermitLedger {
+    const ns = this.env.PIPELINE;
+    if (!ns) throw new TypeError("PIPELINE binding missing");
+    const id = ns.idFromName(ROUTED_SOURCE_SLOT);
+    return id.toString() === this.ctx.id.toString()
+      ? this
+      : (ns.get(id) as unknown as PipelineStub);
+  }
+
+  /** The ledger's three calls (meaningful on shadow-0 only). */
+  async costTake(ask: PermitAsk, enforce: boolean): Promise<PermitAnswer> {
+    return takePermit(this.ctx.storage.kv, ask, enforce, Date.now());
+  }
+
+  async costReport(ask: PermitAsk, news: PermitNews): Promise<void> {
+    reportPermit(this.ctx.storage.kv, ask, news);
+  }
+
+  async costState(): Promise<ReturnType<typeof viewPermits>> {
+    return viewPermits(this.ctx.storage.kv, Date.now());
+  }
+
+  /** Reports this slot's finished runs now. */
+  async settlePermits(): Promise<void> {
+    await this.permits()?.sweep();
+  }
+
   async start(spec: PipelineRunSpec) {
     const exports = (this.ctx as unknown as { exports: PipelineExports }).exports;
     // #817 L3: the StartGate inside startPipelineRun serialises starts and
@@ -336,6 +403,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     // the record left open). Each runtime call of the start is bounded
     // instead (PIPELINE_START_STEP_TIMEOUT_MS); anything that fails after
     // container.start() is logged, never thrown (#819).
+    const permit = this.permits();
     return startPipelineRun(
       {
         container: this.container(),
@@ -357,6 +425,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
         now: Date.now,
         log: (line) => console.log(line),
         ...(this.env.SHADOW_R2 !== undefined ? { bucket: this.env.SHADOW_R2 } : {}),
+        ...(permit !== undefined ? { permit } : {}),
       },
       spec,
     );
@@ -372,6 +441,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       gate: this.gate,
       now: Date.now,
     });
+    this.permits()?.sweepLater();
     return pipelineStatus({ container: this.container(), store: this.store() });
   }
 
@@ -603,7 +673,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   }
 
   async stop() {
-    return stopPipelineRun(
+    const stopped = await stopPipelineRun(
       {
         container: this.container(),
         store: this.store(),
@@ -613,6 +683,8 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       },
       "stopped",
     );
+    this.permits()?.sweepLater();
+    return stopped;
   }
 
   // ---- #1108: RoutedRuns' side of a slot (routed-runs.ts) ----
@@ -669,7 +741,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** Stops `runId` and nothing else (container-run.ts stopPipelineRun). */
   async stopRun(runId: string): Promise<RoutedSlotStop> {
-    return stopPipelineRun(
+    const stopped = await stopPipelineRun(
       {
         container: this.container(),
         store: this.store(),
@@ -680,6 +752,8 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       "stopped",
       runId,
     );
+    this.permits()?.sweepLater();
+    return stopped;
   }
 
   /** The day's count and this request's entry (meaningful on shadow-0 only). */
@@ -724,10 +798,13 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       // #1044 (prefetch): a waiting V peeks A at every alarm too.
       advanceVerify: (runId) => advanceVerifyWait(this.verifyWaitDeps(), runId),
     });
+    this.permits()?.sweepLater();
   }
 }
 
-interface PipelineStub extends RoutedSlotBackend {
+interface PipelineStub extends RoutedSlotBackend, PermitLedger {
+  costState(): Promise<ReturnType<typeof viewPermits>>;
+  settlePermits(): Promise<void>;
   snapshotFor(runId: string): Promise<SnapshotLookup>;
   verifySourceFor(runId: string): Promise<VerifyLookup>;
   verifyPeek(runId: string): Promise<VerifyPeek>;
@@ -770,8 +847,24 @@ function routedDeps(env: PipelineEnv): RoutedDeps {
   };
 }
 
+/** #1194: the switch as this Worker reads it, and the months' numbers. */
+async function costPermitState(env: PipelineEnv) {
+  const { mode, setting } = readCostPermit(env);
+  if (mode === "off") return { ok: true as const, mode, setting, months: [] };
+  try {
+    const ns = env.PIPELINE;
+    if (!ns) throw new TypeError("PIPELINE binding missing");
+    const stub = (slot: PipelineSlot) => ns.get(ns.idFromName(slot)) as unknown as PipelineStub;
+    // What a slot could not report yet stays held: the numbers are only higher.
+    await Promise.allSettled(PIPELINE_SLOTS.map((slot) => stub(slot).settlePermits()));
+    return { ok: true as const, mode, setting, months: await stub(ROUTED_SOURCE_SLOT).costState() };
+  } catch {
+    return { ok: false as const, mode, setting, error: "unavailable" };
+  }
+}
+
 /**
- * #1108 (D-57-51): the unattended entrance. Exactly these four RPC methods;
+ * #1108 (D-57-51): the unattended entrance. Exactly these five RPC methods;
  * no `fetch`, so it answers no HTTP request even over a binding.
  */
 export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
@@ -793,6 +886,11 @@ export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
   /** `{request_id}` → its own runs stopped, never another request's. */
   async stop(request: unknown) {
     return stopRoutedPair(routedDeps(this.env), request);
+  }
+
+  /** #1194: read-only, numbers only (the operator's `cost`). */
+  async costPermit() {
+    return costPermitState(this.env);
   }
 }
 

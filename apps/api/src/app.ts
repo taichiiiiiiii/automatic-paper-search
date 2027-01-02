@@ -40,6 +40,7 @@ export interface AppDeps {
   visitorRoute?: ThemesPostDeps["visitorRoute"];
   releaseProblem?: ThemeRouteDeps["releaseProblem"];
   patCheck?: ThemeRouteDeps["patCheck"];
+  costPermit?: ThemeRouteDeps["costPermit"];
   rehearsal?: (env: Env) => RehearsalBindings;
   pacer?: (env: Env) => PacerBackend;
   publisher?: (env: Env) => PublisherBackend;
@@ -65,6 +66,7 @@ export function createApp(deps: AppDeps) {
     themeRoute: deps.themeRoute,
     releaseProblem: deps.releaseProblem,
     patCheck: deps.patCheck,
+    costPermit: deps.costPermit,
     now: deps.now,
     log: deps.log,
   });
