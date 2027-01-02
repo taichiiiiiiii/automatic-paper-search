@@ -133,6 +133,17 @@ jobs:
         # Remove this step together with apps/s2-probe after stage 0.
         run: pnpm --filter @paperpilot/s2-probe test:probe
 
+      - name: Test (accounts data layer, in-memory SQLite, #1195)
+        # Design 58 PR 1. Not deployed and imported by nothing, so, like
+        # s2-probe, it has no `test` script: it must not be able to stop a
+        # production release (pages-release's no-skip gate).
+        run: pnpm --filter @paperpilot/accounts test:accounts
+
+      - name: Test (accounts data layer, the D1 of local workerd, #1195)
+        # The same tests through the wrangler apps/api already has. Nothing is
+        # created at Cloudflare and no credential is read.
+        run: pnpm --filter @paperpilot/accounts test:accounts-d1
+
       - name: Validate bundle
         # Proves the exact tree the test step just built (and the release
         # pipeline will also build) still produces a valid bundle.

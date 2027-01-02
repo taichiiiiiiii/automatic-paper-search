@@ -259,6 +259,7 @@ automatic-paper-search/
 │   ├── api/          # Hono on Cloudflare Workers（テーマ依頼 API・見張りの cron）
 │   ├── pipeline/     # 収集（collect/）、学会収集器（conference/）、カタログ（catalog/）、
 │   │                 # 家系図（lineage/）、公開道具（release/）
+│   ├── accounts/     # アカウントと非公開の家系図の D1 の表とデータ層（design 58。未配備、どこからも使っていない）
 │   └── s2-probe/     # design 56 段階 0 の使い捨ての実験（終わったら削除）
 ├── packages/core/    # 共有のデータ形式・zod スキーマ・データ配置の切替・slug・identity・site 設定
 ├── schemas/          # JSON Schema（正本）

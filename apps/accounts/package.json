@@ -1,0 +1,12 @@
+{
+  "name": "@paperpilot/accounts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Design 58 PR 1 (#1195): D1 schema and data layer of the accounts Worker. Not deployed, imported by nothing.",
+  "type": "module",
+  "scripts": {
+    "test:accounts": "vitest run",
+    "test:accounts-d1": "ACCOUNTS_TEST_DB=d1 vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
