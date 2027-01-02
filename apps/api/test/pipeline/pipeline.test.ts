@@ -165,6 +165,7 @@ describe("wrangler.pipeline.jsonc (separate Worker, explicit deploy only)", () =
     for (const cls of ["Egress", "EgressDeny", "PipelineContainer", "RunResult", "RoutedRuns"])
       expect(src).toMatch(new RegExp(`export class ${cls} extends`));
     expect(src.match(/^export class /gm)).toHaveLength(5);
+    expect(src.match(/^export (?!class |default |type |interface )/gm)).toBeNull();
   });
 });
 

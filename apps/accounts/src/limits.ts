@@ -4,6 +4,9 @@
  * its maximum refuses the request; it is not clamped.
  */
 export const USER_MONTH_MAX = 10;
+/** Requests per person and month in any state, given back ones too: each one that
+ * reached the cost step stays in the month's cost ledger, which has a last row. */
+export const USER_MONTH_ATTEMPTS_MAX = 30;
 export const MAX_LINEAGES_PER_USER = 50;
 /** Failed builds whose count is given back, per person and month. */
 export const REFUNDS_PER_MONTH = 3;

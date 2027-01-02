@@ -55,7 +55,11 @@ function fakeFiles(stored: Record<string, { buildId: string; uploadedAt: number 
   };
   return { files, removed };
 }
-const ledgerOf = (...ids: string[]): Ledger => ({ known: async () => new Set(ids) });
+const ledgerOf = (...ids: string[]): Ledger => ({
+  known: async () => new Set(ids),
+  failed: async () => new Map(),
+  unused: async () => new Set(),
+});
 
 describe("results without an owner", () => {
   it("go after 12 hours, with their files; owned ones stay", async () => {
@@ -161,7 +165,7 @@ describe("held counts", () => {
     const { db } = world;
     const a = await join(world, "sub-a");
     await asked(db, a.id, "one");
-    const ledger: Ledger = { known: () => Promise.reject(new Error("down")) };
+    const ledger = { ...ledgerOf(), known: () => Promise.reject(new Error("down")) };
     const { files } = fakeFiles({});
     expect(await sweepOften({ db, files, ledger }, NOW + DAY)).toEqual({ failed: ["heldCharges"] });
     expect(await chargeStates(db)).toEqual(["held"]);

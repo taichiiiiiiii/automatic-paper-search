@@ -1,6 +1,6 @@
 import { batch, type Db, first, q, rows } from "./db.js";
 import { newId, newRequestId } from "./ids.js";
-import { MAX_LINEAGES_PER_USER, USER_MONTH_MAX } from "./limits.js";
+import { MAX_LINEAGES_PER_USER, USER_MONTH_ATTEMPTS_MAX, USER_MONTH_MAX } from "./limits.js";
 import { monthOf, nextMonthStart, SETTLED_AT } from "./time.js";
 
 /** Suspended under any of the person's sign-in methods. */
@@ -14,11 +14,14 @@ const MONTH_LIMIT = `COALESCE((SELECT min(b.month_limit) FROM blocks b
   WHERE i.user_id = :userId),
   (SELECT default_user_limit FROM settings WHERE only_row = 1))`;
 
-/** New lineages counted this month, by hash: leaving and returning keeps them. */
-const MONTH_USED = `(SELECT count(*) FROM charges c
+/** The person's requests of this month, by hash: leaving and returning keeps them. */
+const monthCount = (only = "") => `(SELECT count(*) FROM charges c
   JOIN identities i ON i.provider = c.provider AND i.subject_hash = c.subject_hash
-  WHERE i.user_id = :userId AND c.month = :month AND c.kind = 'build'
-    AND c.state IN ('held', 'spent'))`;
+  WHERE i.user_id = :userId AND c.month = :month AND c.kind = 'build' ${only})`;
+/** New lineages counted this month. */
+const MONTH_USED = monthCount("AND c.state IN ('held', 'spent')");
+/** In any state: also those whose count came back. */
+const MONTH_ATTEMPTS = monthCount();
 
 const OPEN_REQUEST = `EXISTS (SELECT 1 FROM requests
   WHERE user_id = :userId AND state IN ('waiting', 'building'))`;
@@ -41,6 +44,8 @@ export type Refusal =
   | "already_have"
   | "lineages_full"
   | "user_month_limit"
+  /** Too many requests this month, cancelled and refused ones included. */
+  | "user_month_attempts"
   /** Anything unreadable, or a stored limit above its maximum. */
   | "unavailable";
 
@@ -92,6 +97,7 @@ export async function createRequest(
          AND CASE WHEN ${HAS_THEME} THEN :rebuild = 1 ELSE ${OWNED} < :maxOwned END
          AND ${MONTH_LIMIT} BETWEEN 0 AND :maxLimit
          AND ${MONTH_USED} < ${MONTH_LIMIT}
+         AND ${MONTH_ATTEMPTS} < :maxAttempts
        ORDER BY me.created_at, me.provider, me.subject_hash LIMIT 1`,
       {
         requestId,
@@ -102,6 +108,7 @@ export async function createRequest(
         rebuild: input.rebuild ? 1 : 0,
         maxOwned: MAX_LINEAGES_PER_USER,
         maxLimit: USER_MONTH_MAX,
+        maxAttempts: USER_MONTH_ATTEMPTS_MAX,
       },
     ),
     q(
@@ -125,7 +132,7 @@ export async function createRequest(
     return { status: "created", requestId, lineageId: made[0].lineage_id as string };
   }
   const reason = await refusalReason(db, userId, themeKey, input.rebuild === true, now);
-  return reason === "user_month_limit"
+  return reason === "user_month_limit" || reason === "user_month_attempts"
     ? { status: "refused", reason, opensAt: nextMonthStart(now) }
     : { status: "refused", reason };
 }
@@ -194,6 +201,11 @@ async function refusalReason(
   if (has?.has === 1 && !rebuild) return "already_have";
   if (has?.has !== 1 && state.owned >= MAX_LINEAGES_PER_USER) return "lineages_full";
   if (state.limit !== null && state.used >= state.limit) return "user_month_limit";
+  const tried = await first<{ n: number }>(
+    q(db, `SELECT ${MONTH_ATTEMPTS} AS n`, { userId, month: monthOf(now) }),
+  );
+  if (state.limit !== null && tried && tried.n >= USER_MONTH_ATTEMPTS_MAX)
+    return "user_month_attempts";
   return "unavailable";
 }
 
