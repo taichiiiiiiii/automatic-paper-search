@@ -506,8 +506,11 @@ describe("#1203: the two slots", () => {
     const p = privateWorld();
     await p.accept(1);
     await p.turn(1);
+    const own = visitor(7);
     for (const launched of [false, true]) {
       if (launched) await p.start(1);
+      // A start that did not look first is not counted either.
+      expect(await p.s0.object.startRouted(routedSpecs(own).a, own)).toMatchObject({ ok: false });
       for (const kind of ["theme", "rehearsal"]) {
         const no = await p.routed.startSource(visitor(7, kind));
         expect(no).toMatchObject({ ok: false, error: "busy" });
@@ -516,10 +519,7 @@ describe("#1203: the two slots", () => {
       const op = { runId: "op-1", lane: "background", args: ["--theme", "x"], slot: "shadow-1" };
       expect(await p.http("start", op)).toMatchObject({ status: 409, body: { error: "busy" } });
     }
-    // Its look before a start says so, and a start that did not look is not counted.
-    const own = visitor(7);
-    const { a } = routedSpecs(own);
-    expect(await p.s0.object.startRouted(a, own)).toEqual({ ok: false, error: "busy" });
+    // Its look before a start says so, too.
     expect(await p.routed.status({ request_id: own.request_id })).toMatchObject({
       pairs_today: 0,
       a: { busy: true, holds: p.s0.record() ? "other" : "none" },
