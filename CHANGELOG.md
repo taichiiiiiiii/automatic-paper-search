@@ -13,6 +13,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 管理者のアカウントを作り直す関数と、控えを当て直す関数を足した。本物のデータベースに届く命令はまだ無い。
 - 生成の完成で、全員の家系図を読まないようにした。練習用のテストは、wrangler のログインを初めに 1 回だけ読む。
 
+### Added — 非公開の生成だけの台帳と見回り（入口は閉じたまま。Refs #1203・#1188）
+
+- 非公開の依頼を、今の台帳とは別の Durable Object に番号だけで置く。テーマ名は書かない。見回りにできるのは「止める・失敗にする・件数を戻す」だけで、GitHub・Publisher・公開の Issue に渡す手を持たない。
+- 全体の件数（月 15・1 日 10）は行の数で数える。同じ番号を何度戻しても 1 回分。アカウントの側の件数とは、見回り 1 回と掃除 1 回で合う。始める直前に取り消して何も起こさなかった分は、本人の件数も戻す。
+- 受付には費用の許しが `enforce` であることが要る。拡張まで含む最悪の額（約 $0.39）を受付の時に取り置く。作成中のものが終われば入る時は `cost_busy`、今月がもう入らない時だけ `cost_ceiling` と答える。
+- 公開の道と分け合うのは Container の枠だけ。訪問者と練習は待たず、非公開が空くのを待つ。
+- **今のサイトと依頼の動きは変わらない。** 受付はコードで閉じてあり、どの Worker もこのクラスを含まない。配備してもクラスは登録されず、前の版への戻し方も同じ。登録は使い始める PR（設計 58 の 5c）で、それだけを配備する（runbook）。
+
 ### Fixed — アカウントの表を直し、練習用の本物の D1 で確かめた（未配備。Refs #1205・#1188）
 
 - 行の番号を指した `INSERT OR REPLACE` で、他人の家系図と依頼、停止の記録、最後の管理者を消せた。`lineages`・`requests`・`blocks`・`users` を `WITHOUT ROWID` にして無くした。番号（主キー）を指した形は、次の移行（0003）の trigger で閉じた（下の項）。
@@ -529,6 +537,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 本番 Worker に名前つき entrypoint `PublisherPointer` を足した。service binding からだけ呼べ（インターネットの URL は無い）、`PUBLISHER_ENABLED=1` の間だけ `GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを返す（ほかの channel は 400、指し先なしは 404、DO の誤りは 503、どれも `no-store`）。Publisher DO には読むだけの内部の op `pointer_read` を足した。
 - Pages Function の channel をコードの固定から設定 `PP_THEME_FUNCTION` に変えた。`shadow` だけが R2 から配り、`prod`（段階 4 まで閉じたまま）・空・ほかの値は素通し。入口のどこで throw しても静的なファイルに落ちる。preview 用の Pages の設定が本番の deploy の作業ディレクトリに入らないことをテストで固定した。
 - 配備はしていない（preview は PR8f-2）。本番の Pages に Function は入らず、公開データ・公開の経路・公開の基準は変わらない。
+
 ### Added — Container の起動時の int8 の計算方式の確かめと、ずれる側の版の拒否（Refs #947 #905 #902、design 57 D-57-28）
 
 - pipeline の Container の wrapper が、起動の最初に自分の CPU の int8 の計算方式（`x64-vnni`・`x64-maddubs`・`unknown`）を `localKernel()` で確かめ、子のプロセスを作る前に pipeline の Durable Object に報告する。記録はゲートの段より前の 1 回だけで、ゲートが動かす T のコードは後から足すことも変えることもできない。
@@ -786,6 +795,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 判定の JSON に `mode`・`cursor`・`removed` を足した（Publisher DO の `parseGateSummary` が `mode` を要る）
 - 今の GitHub の promote・publish の判定とバイトは変わらない（gateParity の publish の 13 組がそのまま通る。ingest の 5 組を本物の CLI で足した）。本番は何も呼ばない
 - レビューの直し（#881）: 再監査は fixture の項目が `cursor..T` で変わり、かつ T の項目の `input_sha256` が T の `lineage.json` の sha256 と同じときだけ数える（`reviewed_at` だけの変更や、再監査の後の見ていない変更を通さない）。G4(b) をゲートの中で見る（作り直した品質表で、配っている監査済みテーマが `audited`・`golden_fixture` `passed` のまま）。基点 ≤ cursor ≤ T を要る。本物の CLI の組を 3 つ足した（PROBE1・PROBE2・正しい再監査）
+
 ### Fixed — ロールバックの hold の外し方の前からの穴（Refs #878 #876 #875）
 
 - `clear_rollback_hold` は確かめた先端 `reverted_tip` がいつも要る。計画まで進まずに stuck になったロールバック（`done(failed)`・リースの使い切り・オペレーターの印・孤立した記録）は `held_slugs` が空のままで、`confirm_ref_reverted: true` だけで外せ、次の取り込みが悪い版の足したファイルをまた配れた。今は 409 `reverted_tip_required`
@@ -1178,6 +1188,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `apps/s2-probe/scripts/stage0-probe.mjs`: G→C→G→C→G→C（2 分ブロック・間 3 分）を重ならないように回し、ブロックごとの 429 率・初回の 429 までの要求数・応答時間の中央値の表と JSON を出す。本番の S2/arXiv を使う run が動いていれば開始しない。
 - テスト 27 件（DO のスケジュール: 間隔・再試行なし・96 件で停止・重なり拒否・早い alarm・二重送信なし、要約と判定、直列実行、腕 G、workflow 契約）。`apps/pipeline/test/workflows/helpers.ts` の workflow 一覧に 1 行追加。パッケージの script は `test:probe`（`test` にすると `pnpm -r test` を数える pages-release の no-skip gate が変わり本番の release に触れるため）で、`tests.yml` に専用 step を 1 つ足した（実験後に一緒に削除）。
 - 手順（deploy・secret・撤去）は `apps/s2-probe/README.md`。
+
 ### Docs — Cloudflare への移行計画（design 56、#718）
 
 - オーナー判断（2026-12-13: 速さ＝新しい分野を 5 分以内に公開、運用を Cloudflare の 1 か所に）を受けて、移行計画を `docs/design/56-cloudflare-migration-plan.md` に書いた（計画のみ。コード・本番・設定は変えていない）。前の調査は design 55（PR #692）。
@@ -1445,6 +1456,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - BFS が最初に読む seed 自身の arXiv ページを、seed が決まった時点から空いている枠で取得する（`ArxivHtmlContextSource.prefetch`）。先に取った応答は需要側が読むまで使わず、予算・#527 の予約・メモ・キャッシュ・429 での停止は需要側で読む時点に今までどおり適用するので、ノード・エッジ・根拠・出典は同じ（同じ入力でバイト一致をテストで確認）。需要側の要求が先読みより常に先。`PAPERPILOT_ARXIV_HTML_PREFETCH=off` で止められる。
 - arxiv.org への要求はすべてプロセスで 1 つの pacer（`processArxivPacer()`）を通る。1 度に 1 件、要求の開始の間は必ず 15 秒以上。auto-expand の 2 回目の build や会議の edition lineage でも共有し、`RUNNER_TEMP` の stamp で続けて動くプロセスの間でも 15 秒を守る。要求ごとに `arxiv html: GET <id> (demand|prefetch)` を 1 行出す（次の実測用）。
 - 見積もり: 新しい分野の depth 1 で約 −15 秒、depth 2 の cold で最大約 −75 秒、再依頼（seed のページがキャッシュ済み）はほぼ 0。5 分の目標には arXiv 取得枠の縮小（G1、要判断）が別に要る（`docs/design/54-fast-publish.md` §3.4）。
+
 ### Fixed — promote の検証中のテストに promote 自身の env が漏れ、theme-on-demand の公開が落ちていた（#621）
 
 - #607（#601）で promote step に `PAPERPILOT_PROMOTE_WEB_OUT` を足したあと、promote が全検査を流すとき（最後の正常な公開からコードや docs が変わっていて data-only にならないとき）に、検証の `pnpm -r test` の中の `release/cli.test.ts` が fixture の promote で web build を書き出そうとして `validated tree has no apps/web/out to export` で失敗し、公開が止まっていた（run 46911144839）。
@@ -1455,9 +1467,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 鍵ありでも S2 への要求の約半分が 429（34/61、91/169、7/14）なので、原因（S2 側の負荷か、実際の送信間隔が 1.25 秒より詰まっているか）を確かめるため、`s2 citations summary` の直後に `s2 429 telemetry: count=… retry_after_present=… retry_after_max_s=… gap_before_429_ms_min/median=…` を出す（theme の build と会議の edition lineage）。間隔は共有 pacer の前回送信からの実測。
 - 待機時間・再試行回数・送信間隔は変えない。出すのは数値だけで、鍵・ヘッダの値・URL は出さない。`/paper/batch`（引用数・要旨の補完）の 429 は数に入らない（`requestWithRetry` 経由のため。間隔の計測には含まれる）。
+
 ### Changed — 深さ 2 で公開済みのテーマの再依頼で depth-1 の前段を省く（#606）
 
 - `theme-on-demand.yml` の quick step に `--match-published` を足した。公開済みの `meta.depth` が 2 以上なら最初から depth 2（10 seeds・width 12）で作り、捨てられていた depth-1 の前段（run 46696570974 で 63 秒、46237172207 で 73 秒）を省く。新しい分野と depth 1 で公開済みのテーマは今までどおり depth-1 を quick 公開して upgrade する。公開ガード・公開基準は変えていない。前段の depth-1 が公開ガードを通る稀な場合も、公開済みが depth 2 なら depth 2 で作る（regen の R2-37 と同じ扱い）。
+
 ### Docs — 高速公開（#570）マージ後の実測を design 54 に記録
 
 - PR-A（#607）・PR-C（#609）マージ後の再依頼 run 46696570974 で、依頼から公開まで 604 秒（generate 444・promote 87・fast-publish 60 秒）。design 54 の状態行と §3.3 を更新した。
@@ -1535,9 +1549,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 画面幅 640px 以上では、帯を図の枠の先頭にある高さ 0 の sticky な枠（`top-2`）に置く。従来は画面の下端に固定していたため、1280×800 で画面下端にまたがるカードを押すと帯がそのカードを 34px 覆っていた。640px 未満（スマホ）は従来どおり木の下に置く。
 - パーマリンクのスクロールは、ページを開いたときの URL の id だけを対象にする。カードを押して URL に書き戻された `?focus=` で、図の枠が押したカードへ再センタリングされていた（LoRA で 157px）。
+
 ### Changed — OpenAlex に `mailto` を送らない（#558）
 
 - OpenAlex は polite pool を廃止し `mailto` を無視するので、OpenAlex への要求 6 か所（収集の `OpenAlexSource`、会議の家系図、テーマの `openalexFetch`・`mapS2PapersToOpenalex`、評価用の 2 道具）から連絡先メールを外した。取得結果・ディスクのキャッシュのキー（評価用 `apiRelationsCli` は従来の URL でキーを作る）・Crossref など他所へ送る連絡先は変えていない。
+
 ### Changed — identity-aliases の一致テストを O(n) の検査に（#570）
 
 - `packages/core` の agreement テストのうち identity-aliases-v1 の 1 件を、schema から `uniqueItems` だけを外した ajv 検査と、ajv と同じ等しさ（JSON の深い比較、オブジェクトはキー順を問わない）での O(n) の重複検査に替えた（ローカル 17.7 秒 → 0.07 秒）。小さな合成配列で ajv（`uniqueItems` あり）と判定が一致することを新しいテストで固定した。本番の validator・schema・Python の判定記録・公開データは変えていない。
@@ -1549,10 +1565,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Added — seed 候補の一覧と順位を generate ログに出す（#573）
 
 - OpenAlex の seed 検索 1 回ごとに見出し（キーワード・per-page・返った件数）と候補ごとの行（順位・id・年・引用数・relevance・題名 80 字）、速度スコアの並べ替え 1 回ごとに候補ごとの行（速度・重み・スコア・選ばれたか）、最終の seed を 1 行（`seeds: final …`）、いずれも info に出す。作り直しで seed が入れ替わる理由（#560 の検索窓の端の揺れ）を次のログで確かめるため。選び方・取得パラメータ・公開内容は変えない。
+
 ### Fixed — OpenAlex の非推奨の形と、もう返らない項目の読みを整理（#558）
 
 - 会議の家系図（`buildConferenceLineage.ts` の `resolveOral`）の題名検索を、非推奨の `filter=title.search:<題名>` から `search.title=<題名>` パラメタに替えた（料金は同じ。題名のカンマが OR の区切りとして読まれなくなる）。失敗時のメッセージは `search.title='…'` を出す（Python 版から凍結した期待エラー文 `subject_failure.expected.json` もこの 1 行だけ替えた）。
 - 収集の OpenAlex 取得元（`collect/sources/openalex.ts`）から、API で削除済みの `host_venue` を読む後方互換の分岐を消した。venue は `primary_location.source.display_name` だけから入る。Python 版とのパリティ用フィクスチャは変えずに一致する。
+
 ### Changed — 不完全な作り直しの拒否理由に「OpenAlex の統合で ID が変わっただけ」を別に数えて出す（#504）
 
 - 取得が不完全な作り直しが、公開済みの中心論文・ノードの欠けで拒否されたとき（exit 4）、欠けたノードのうち新しい結果のノードと DOI か arXiv id が一致するものを「統合らしい（old -> new、最初の 3 組）」として数え、統合先に読み替えると戻る辺の数も添える。id は一致するが題名が大きく違う組は「id 一致・題名不一致」として別に数える。題名だけの一致は数えない。数えるだけで、拒否の判定・exit コード・`--allow-incomplete` は変えない。
@@ -1565,10 +1583,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Fixed — S2 で補った要旨が 2 回目の一覧で付かず、要旨のない中心論文が落ちる（#566）
 
 - BFS は同じ seed の参照・被引用を 2 回読む（話題ゲートの母集団と BFS 本体）。2 回目はキャッシュから作り直した別のオブジェクトで、問い合わせ済みの id は聞き直さないため、#560 の補完が効かず CoOp などが落ちていた。取れた S2 の題名と要旨を 1 回のビルドの間だけメモリに覚え、同じ id の新しいオブジェクトにも（題名が一致するときだけ）付け直す。問い合わせの回数・打ち切りの上限・公開物・キャッシュは変わらない。
+
 ### Fixed — S2 の 403 を区別して記録し、LLM 無効なのに Groq の上限と出る警告を直す（#564）
 
 - S2 の要約行に `forbidden=<n>`（403 の数）を足し、1 回以上あれば `::warning::` の 1 行（キーが無効か一時遮断）を出す。403 の扱い（再試行しない・ブレーカーに数えない・unreachable として失敗に数える）は変えない。
 - 分類失敗率 30% 超の警告は、LLM 無効のときは「根拠を取得できなかった（S2 の要約を見る）」と出し、Groq に触れない。LLM 有効のときは従来どおり。公開基準・exit コードは変えない。
+
 ### Fixed — 引用数の一括取得を共有 S2 pacer に乗せ、失敗した塊を 1 回取り直す（#562）
 
 - `/paper/batch` の引用数取得（R2-36・R2-44）だけが独自の間隔で S2 を呼んでいた。テーマ生成では他の S2 段と同じ pacer（`S2CitationSource.pace()`）を、再試行を含む要求 1 回ごとに通す。S2 の関係取得を切ったとき（`PAPERPILOT_S2_RELATIONS=off`）は従来の独自間隔。
@@ -1606,6 +1626,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - Tab はまずカードに止まる（線が止まるのは選んだ論文の線だけ）。カードの間は矢印キーで移動する。NeRF では最初のカードまで Tab 589 回かかっていた。
 - 題名・著者で検索すると最初の一致へ画面が動き、「N 件一致（何件目）」と ↑↓・Enter で次の一致へ移れる。一致しないカードは透けない幕で薄くする。
+
 ### Fixed — 表示の細かい誤り（UI/UX 4 周目 第 1 弾、#521）
 
 - 題名に残っていた LaTeX（括弧の抜けた `\textDT`・`\mathbbR`、`\varepsilon`、`\not=`、`\"{o}` など）を読める文字にする。全学会で `$`・`\` を含む 350 本のうち、記号が残るのは 12 本（入れ子の括弧など）。
@@ -1613,6 +1634,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 「この論文を含む監査済みの系譜はまだありません」に言い換え（サイト全体のことに読めないように）。
 - 仕組みページの arXiv HTML のリンク切れを直す。
 - 系譜のカードで「ECCV (1)」「arXiv (Cornell University)」の括弧書きを外し、トップの「NEURIPS」を「NeurIPS」に。HF のバッジはモデル・データセット・Space が 0 件なら出さない。
+
 ### Fixed — 手がかりの語が同じ系統の別の名前にかかる強い関係（R2-71、#505）
 
 - 「mip-NeRF」「(a NeRF variant …)」「NeRF in the Wild の NeRF」「a variant of our own model」「we choose X as the backbone」を引用先への土台と読まないように規則を狭めた。公開中の辺の再生で変わるのは NeRF の誤り 4 件だけ（監査済みテーマは 0 件）。
