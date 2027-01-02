@@ -495,7 +495,7 @@ describe("#1108: 14 minutes for a routed run", () => {
     expect(s.v.run?.outcome).toBe("timed_out");
   });
 
-  it("#1150: a month of pairs that all run to the ceiling at full CPU stays within $15", async () => {
+  it("#1150: a month of pairs that all run to the ceiling at full CPU stays within $1.5", async () => {
     // vCPU, GiB, GB (containers/platform/limits/) at $ per vCPU-, GiB- and GB-second
     // (containers/platform/pricing/, read 2027-01-01; the included usage is not deducted).
     const sizes: Record<string, [number, number, number]> = {
@@ -510,8 +510,8 @@ describe("#1108: 14 minutes for a routed run", () => {
     });
     const seconds = PIPELINE_ROUTED_MAX_RUN_MS / 1000;
     const month = ROUTE_CAP_PER_MONTH * seconds * (perSecond[0]! + perSecond[1]!);
-    expect(ROUTE_CAP_PER_MONTH).toBe(100);
-    expect(month).toBeLessThanOrEqual(15);
+    expect(ROUTE_CAP_PER_MONTH).toBe(10);
+    expect(month).toBeLessThanOrEqual(1.5);
   });
 });
 

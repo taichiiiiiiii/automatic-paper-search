@@ -1910,7 +1910,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 | 遮断器（同じ DO） | 開いている間、新しい依頼は GitHub へ行く。自動で開くことがある。**閉じるのは運用者だけ** |
 | Workflow `paperpilot-theme-route` | 1 件を最後まで進める。instance の id は `request_id` |
 | 見回り（Cron `*/5 * * * *`） | 10 分のあいだ動きの無い行を引き取り、GitHub へ渡すか、続きを進める。開いた遮断器を知らせる |
-| 上限 | Cloudflare で同時に 1 件、台帳で 1 日 10 件・1 か月 100 件（UTC）。pipeline の側でも 1 日 10 組（練習も数える）。超えた分は断らずに GitHub へ流す |
+| 上限 | Cloudflare で同時に 1 件、台帳で 1 日 10 件・1 か月 10 件（UTC、#1184 で 100 から下げた）。pipeline の側でも 1 日 10 組（練習も数える）。超えた分は断らずに GitHub へ流す |
 
 | 鍵の値（1 文字でも余分な欄があると `github` と読む） | 意味 |
 |---|---|
