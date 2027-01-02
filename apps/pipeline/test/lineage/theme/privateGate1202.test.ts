@@ -4,6 +4,8 @@
  *  - its base is the commit the image was built from and nothing else; where
  *    develop is now is never asked;
  *  - it reads T and A's ungated candidate, and nothing else, every second;
+ *  - it is the public form's gate: the same call, the same commands in the same
+ *    order, and a lineage one form refuses is refused alike by the other;
  *  - a pass leaves the theme's own files, never a release;
  *  - nothing outside can choose it.
  *
@@ -26,12 +28,9 @@ import { dirname, join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  containerBesideSpawn,
-  containerGateSpawn,
   PRIVATE_RESULT_SCHEMA,
   parseVerifySource,
   runContainerVerifyGate,
-  runGroupKilledAsync,
   tarballUrl,
   VERIFY_PRIVATE_POLL_MS,
 } from "../../../src/lineage/theme/containerGate.js";
@@ -52,7 +51,22 @@ import {
 import { smokeCandidateManifest } from "../../../src/lineage/theme/containerGateSmokeCli.js";
 import { main } from "../../../src/lineage/theme/containerRunCli.js";
 import { computeDriftSet, type DriftSet } from "../../../src/release/gate/driftSet.js";
+import type { GateOptions } from "../../../src/release/gate/gate.js";
 import { PUBLISHED_PREFIX, THEMES_PREFIX } from "../../../src/release/version/servedPaths.js";
+import { plantFastRcnnPair } from "../../release/support/samePaperNodes.js";
+
+/** Every call of the (real) gate. */
+const gateCalls = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../../src/release/gate/gate.js", async (original) => {
+  const real = await original<typeof import("../../../src/release/gate/gate.js")>();
+  return {
+    ...real,
+    runGate: (o: GateOptions) => {
+      gateCalls.push(o);
+      return real.runGate(o);
+    },
+  };
+});
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -156,30 +170,38 @@ afterAll(() => {
   rmSync(shared, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-/** A's candidate: a new theme, in path order. */
+/** A's candidate. */
+interface Candidate {
+  slug: string;
+  files: Array<[string, Buffer]>;
+  event: string;
+}
+/** A new theme, in path order. */
 const files = (): Array<[string, Buffer]> => [
   [feed(NEW), Buffer.from("<feed>1202</feed>\n")],
   [lineage(NEW), readFileSync(join(REAL, lineage(UNAUDITED)))],
 ];
-const shas = () => Object.fromEntries(files().map(([p, b]) => [p, sha256(b)]));
-const candidateManifest = (t: Tip) =>
-  smokeCandidateManifest(t.tip, t.tree, NEW, {
-    objects: files().map(([, bytes]) => ({ sha256: sha256(bytes), bytes })),
-    draft: { files: shas(), event_time: EVENT },
+const good = (): Candidate => ({ slug: NEW, files: files(), event: EVENT });
+const shas = (of = files()) => Object.fromEntries(of.map(([p, b]) => [p, sha256(b)]));
+const candidateManifest = (t: Tip, c: Candidate) =>
+  smokeCandidateManifest(t.tip, t.tree, c.slug, {
+    objects: c.files.map(([, bytes]) => ({ sha256: sha256(bytes), bytes })),
+    draft: { files: shas(c.files), event_time: c.event },
   });
 
 async function run(
   over: Partial<Parameters<typeof runContainerVerifyGate>[0]> = {},
   t: Tip = BUILT,
   waits: readonly string[] = [],
-  manifest: Buffer = candidateManifest(t),
+  c: Candidate = good(),
+  manifest: Buffer = candidateManifest(t, c),
 ) {
   const work = join(shared, `work-${n++}`);
   mkdirSync(work);
   const requests: string[] = [];
   const pauses: number[] = [];
   const commands: string[] = [];
-  const objects = new Map(files().map(([, b]) => [sha256(b), b]));
+  const objects = new Map(c.files.map(([, b]) => [sha256(b), b]));
   const left = [...waits];
   const answer = (b: Buffer) =>
     new Response(new Uint8Array(b), {
@@ -208,10 +230,6 @@ async function run(
     fetchImpl,
     lockEgress: async () => true,
     spawn: (argv) => {
-      commands.push(argv.join(" "));
-      return { exitCode: 0 };
-    },
-    besideSpawn: async (argv) => {
       commands.push(argv.join(" "));
       return { exitCode: 0 };
     },
@@ -276,6 +294,213 @@ describe("#1202: the wait", () => {
   });
 });
 
+const words = (c: string) =>
+  c.replace(/\S*\/paperpilot-gate\.[^/\s]+\/tree\//g, "<tree>/").replaceAll(EVENT, "<as_of>");
+const SRC = "pnpm exec tsx apps/pipeline/src";
+/** What the public form runs before G8, word by word. */
+const BEFORE_G8 = [
+  "pnpm install --frozen-lockfile --offline",
+  `${SRC}/lineage/theme/generateThemesManifestCli.ts --themes-dir <tree>/${THEMES_PREFIX.slice(0, -1)}`,
+  `${SRC}/lineage/theme/computeThemeQualityCli.ts --now <as_of>`,
+  `${SRC}/lineage/quality/buildLineageQualityCli.ts --as-of <as_of>`,
+  `${SRC}/lineage/quality/auditLineageQualityCli.ts`,
+  `${SRC}/lineage/theme/auditThemeSeedsCli.ts`,
+  `${SRC}/release/derived/searchIndexCli.ts --check`,
+];
+
+describe("#1202: both forms are one gate", () => {
+  it("the same commands in the same order: the pinned ones, every data test, the no-skip gate", async () => {
+    const pub = await run(PUBLIC);
+    const priv = await run();
+    const commands = pub.commands.map(words);
+    expect(commands.slice(0, BEFORE_G8.length)).toEqual(BEFORE_G8);
+    const g8 = commands.slice(BEFORE_G8.length, -1);
+    const ran = g8.flatMap((c) => {
+      const pkg = /^pnpm --dir (\S+) exec vitest run /.exec(c)?.[1];
+      return (c.match(/\S+\.test\.tsx?(?= )/g) ?? []).map((f) => `${pkg}/${f}`);
+    });
+    const all = DRIFT.entry_points.filter((f) => /\.test\.tsx?$/.test(f));
+    expect(all.length).toBeGreaterThan(40);
+    expect(ran.sort()).toEqual([...all].sort());
+    expect(commands.at(-1)!.startsWith(`${SRC}/release/cli.ts no-skip-gate `)).toBe(true);
+    expect(priv.commands.map(words)).toEqual(commands);
+    expect(priv.r.verdict).toEqual(pub.r.verdict);
+  });
+
+  it("the gate is called with the same arguments", async () => {
+    gateCalls.length = 0;
+    await run(PUBLIC);
+    await run();
+    const seen = (gateCalls as GateOptions[]).map((o) => ({
+      names: Object.keys(o).sort(),
+      // the restored T is one commit without a parent: base = tip
+      oneBase: o.base === o.tip,
+      allowed: o.allowedPaths,
+      event: o.eventTime,
+      code: typeof o.execRoot,
+    }));
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ oneBase: true, event: EVENT, code: "function" });
+    expect(seen[1]).toEqual(seen[0]);
+  });
+});
+
+type Doc = {
+  nodes: Record<string, unknown>[];
+  edges: Record<string, unknown>[];
+  [k: string]: unknown;
+};
+/** The good lineage with one fault, as theme `slug`. */
+const edited =
+  (edit: (d: Doc) => void, slug = NEW) =>
+  (): Candidate => {
+    const d = JSON.parse(readFileSync(join(REAL, lineage(UNAUDITED)), "utf-8")) as Doc;
+    edit(d);
+    return { slug, event: EVENT, files: [[lineage(slug), Buffer.from(JSON.stringify(d))]] };
+  };
+const onEdge = (edit: (e: Record<string, unknown>) => void) =>
+  edited((d) => edit(d.edges.find((e) => e.relation === "extends") ?? d.edges[0]!));
+const withFile = (path: string, text: string) => (): Candidate => ({
+  ...good(),
+  files: [...files().filter(([p]) => p !== path), [path, Buffer.from(text)]],
+});
+
+/** What is wrong, who says so (a gate, or the reason of a run without verdict), its words. */
+const TRAPS: Array<[string, string, RegExp | null, () => Candidate]> = [
+  ["another theme's file", "not_a_candidate", null, withFile(feed(UNAUDITED), "<a/>")],
+  ["an aggregate", "not_a_candidate", null, withFile(QUALITY, "{}")],
+  [
+    "a file that is not served",
+    "not_a_candidate",
+    null,
+    withFile(`${THEMES_PREFIX}${NEW}/x.txt`, "x"),
+  ],
+  [
+    "an event time after now",
+    "input",
+    /in the future/,
+    () => ({
+      ...good(),
+      event: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    }),
+  ],
+  ["not JSON", "G2", /not JSON/, withFile(lineage(NEW), "{")],
+  ["an empty feed", "G2", /empty feed/, withFile(feed(NEW), " \n")],
+  [
+    "another schema version",
+    "G2",
+    /artifact_schema_version/,
+    edited((d) => Object.assign(d, { schema_version: "x" })),
+  ],
+  [
+    "a label outside the list",
+    "G2",
+    /invalid relation/,
+    onEdge((e) => Object.assign(e, { relation: "cites", rel: "cites" })),
+  ],
+  [
+    "two labels that differ",
+    "G2",
+    /edge_relation_alias/,
+    onEdge((e) => Object.assign(e, { rel: "ablation" })),
+  ],
+  [
+    "no confidence",
+    "G2",
+    /edge_confidence/,
+    onEdge((e) => Object.assign(e, { confidence: 2, conf: 2 })),
+  ],
+  ["no reason", "G2", /edge_rationale/, onEdge((e) => Object.assign(e, { rationale: " " }))],
+  ["no provenance", "G2", /provenance_shape/, onEdge((e) => delete e.provenance)],
+  [
+    "provenance without evidence",
+    "G2",
+    /provenance_evidence/,
+    onEdge((e) => delete (e.provenance as Record<string, unknown>).evidence),
+  ],
+  [
+    "a made-up method",
+    "G2",
+    /classification/,
+    onEdge((e) =>
+      Object.assign((e.provenance as { classification: object }).classification, {
+        method: "guess",
+      }),
+    ),
+  ],
+  [
+    "an edge to nowhere",
+    "G2",
+    /edge_endpoint/,
+    onEdge((e) => Object.assign(e, { dst: "openalex:W0" })),
+  ],
+  [
+    "a citation detail that contradicts its label",
+    "G2",
+    /edge_citation/,
+    onEdge((e) => Object.assign(e, { citation: { function: "nope", basis: "api", rule: "x" } })),
+  ],
+  [
+    "one paper as two nodes",
+    "G2",
+    /one paper as two nodes/,
+    edited((d) => void plantFastRcnnPair(d as never, { sameAuthor: true })),
+  ],
+  [
+    "a replacement the publication gate would block",
+    "G3",
+    /publish guard/,
+    edited((d) => Object.assign(d, { edges: [] }), UNAUDITED),
+  ],
+  [
+    "a replacement of an audited theme",
+    "G3",
+    /publish guard/,
+    () => {
+      const d = JSON.parse(readFileSync(join(REAL, lineage(AUDITED)), "utf-8"));
+      return {
+        slug: AUDITED,
+        event: EVENT,
+        files: [[lineage(AUDITED), Buffer.from(JSON.stringify(d, null, 1))]],
+      };
+    },
+  ],
+];
+
+describe("#1202: a lineage is refused alike in both forms", () => {
+  it.each(TRAPS)("%s: %s", async (_name, who, says, plant) => {
+    const c = plant();
+    const pub = await run(PUBLIC, BUILT, [], c);
+    const priv = await run({}, BUILT, [], c);
+    if (says === null) expect([pub.r.verdict, pub.r.summary.reason]).toEqual([null, who]);
+    else {
+      expect(pub.r.verdict?.verdict).toBe("fail");
+      expect(pub.r.verdict?.failures[0]?.gate).toBe(who);
+      expect(pub.r.verdict?.failures.map((f) => f.detail).join("\n")).toMatch(says);
+    }
+    expect(priv.r.verdict).toEqual(pub.r.verdict);
+    expect(priv.r.summary.reason).toBe(pub.r.summary.reason);
+    expect(priv.r.release).toBeNull();
+    expect(priv.r.privateResult).toBeUndefined();
+  });
+
+  it.each([
+    ["the seed audit", "auditThemeSeedsCli", "G6"],
+    ["the search index", "searchIndexCli", "G6"],
+    ["a data test", " vitest run ", "G8"],
+    ["a skipped test", "no-skip-gate", "G9"],
+  ])("%s (%s) that fails: %s", async (_name, part, gate) => {
+    const spawn = (argv: readonly string[]) => ({
+      exitCode: argv.join(" ").includes(part) ? 1 : 0,
+    });
+    const pub = await run({ ...PUBLIC, spawn });
+    const priv = await run({ spawn });
+    expect(pub.r.verdict?.failures[0]?.gate).toBe(gate);
+    expect(priv.r.verdict).toEqual(pub.r.verdict);
+    expect(priv.r.privateResult).toBeUndefined();
+  });
+});
+
 describe("#1202: what a private run leaves is never a release", () => {
   it("a pass: the theme's own files; no release, no aggregate, no other theme", async () => {
     const { r } = await run();
@@ -293,22 +518,18 @@ describe("#1202: what a private run leaves is never a release", () => {
   });
 
   it("a failing gate leaves nothing", async () => {
-    const { r } = await run({ besideSpawn: async () => ({ exitCode: 1 }) });
-    expect(r.verdict?.failures.map((f) => f.gate)).toContain("G8");
+    const { r } = await run({
+      spawn: (argv) => ({ exitCode: argv.includes("vitest") ? 1 : 0 }),
+    });
+    expect(new Set(r.verdict?.failures.map((f) => f.gate))).toEqual(new Set(["G8"]));
     expect(r.release).toBeNull();
     expect(r.privateResult).toBeUndefined();
   });
 
-  it("a public run has a release and no private result; both gate alike", async () => {
-    const pub = await run(PUBLIC);
-    const priv = await run();
-    expect(pub.r.release?.draft.schema).toBe("pipeline-release-draft-v1");
-    expect(pub.r).not.toHaveProperty("privateResult");
-    expect(priv.r.verdict).toEqual(pub.r.verdict);
-    expect(priv.commands).toHaveLength(pub.commands.length);
-    const g8 = (commands: string[]) => commands.filter((c) => c.includes(" vitest run "));
-    expect(g8(pub.commands).length).toBeGreaterThan(0);
-    expect(g8(priv.commands)).toEqual(g8(pub.commands));
+  it("a public run has a release and no private result", async () => {
+    const { r } = await run(PUBLIC);
+    expect(r.release?.draft.schema).toBe("pipeline-release-draft-v1");
+    expect(r).not.toHaveProperty("privateResult");
   });
 
   it("neither form takes the other's output as its source", async () => {
@@ -319,12 +540,12 @@ describe("#1202: what a private run leaves is never a release", () => {
     const release = Buffer.from(
       JSON.stringify({ schema: "paperpilot-release-v1", channel: "shadow", base_tip: BUILT.tip }),
     );
-    const served = await run({}, BUILT, [], release);
+    const served = await run({}, BUILT, [], good(), release);
     expect(served.r.summary.reason).toBe("not_a_candidate");
     // private -> public: as a release and as a candidate
     const result = Buffer.from(JSON.stringify((await run()).r.privateResult!.manifest));
     expect(() => parseVerifySource(result, BUILT.tip)).toThrow();
-    const again = await run(PUBLIC, BUILT, [], result);
+    const again = await run(PUBLIC, BUILT, [], good(), result);
     expect(again.r.summary.reason).toBe("not_a_candidate");
     expect(again.r.release).toBeNull();
   });
@@ -372,44 +593,6 @@ describe("#1202: nothing outside can choose it", () => {
     expect(users.sort()).toEqual([
       "apps/pipeline/src/lineage/theme/containerGate.ts",
       "apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts",
-      "apps/pipeline/src/release/gate/gate.ts",
     ]);
-  });
-});
-
-describe("#1202: the spawner beside answers like the gate's own", () => {
-  const node = (script: string) => [process.execPath, ["-e", script]] as const;
-  const within = (ms: number) => ({ cwd: shared, env: process.env, deadline: Date.now() + ms });
-
-  it("exit code, budget (the whole process group), a missing binary", async () => {
-    expect(await runGroupKilledAsync(...node("process.exit(3)"), within(60_000))).toEqual({
-      exitCode: 3,
-      timedOut: false,
-      error: null,
-    });
-    const late = `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(join(shared, "late"))}, "x"), 4000)`;
-    const slow = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(late)}]); setTimeout(() => {}, 60000)`;
-    expect(await runGroupKilledAsync(...node(slow), within(2_000))).toMatchObject({
-      exitCode: 124,
-      timedOut: true,
-    });
-    await new Promise((done) => setTimeout(done, 4_500));
-    expect(readdirSync(shared)).not.toContain("late");
-    const gone = await runGroupKilledAsync(join(shared, "no-such-binary"), [], within(60_000));
-    expect(gone.exitCode).toBe(127);
-    expect(gone.error).not.toBeNull();
-  });
-
-  it("refuses what the gate's spawner refuses, and everything once the budget is spent", async () => {
-    const quiet = () => {};
-    const unknown = ["pnpm", "run", "x"];
-    for (const argv of [unknown, ["pnpm", "install", "--frozen-lockfile", "--offline"]]) {
-      const own = containerGateSpawn(REAL, quiet, Date.now() + 60_000, 4)(argv, { cwd: repo });
-      const beside = containerBesideSpawn(REAL, quiet, Date.now() + 60_000, 4);
-      expect(await beside(argv, { cwd: repo }), argv.join(" ")).toEqual(own);
-    }
-    const spent = containerBesideSpawn(REAL, quiet, Date.now() - 1, 4);
-    expect(await spent(unknown, { cwd: repo })).toEqual({ exitCode: 124 });
-    expect(spent.timedOut()).toBe(true);
   });
 });

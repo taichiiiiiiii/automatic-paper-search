@@ -54,7 +54,6 @@ describe("#1202: no request names the private form", () => {
       { private: false },
       { privateForm: true },
       { private_form: true },
-      { besideSpawn: true },
       { mode: "private" },
       { code: "private" },
       { verify_source: "private" },

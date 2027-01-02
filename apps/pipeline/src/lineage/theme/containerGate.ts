@@ -84,7 +84,7 @@ import {
   SERVED_MAX_FILE_BYTES,
   servedThemeSlug,
 } from "@paperpilot/core/served-paths";
-import type { BesideSpawnFn, GateMode, GateVerdict } from "../../release/gate/gate.js";
+import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import {
   isDataOnlyTestCommand,
@@ -871,48 +871,6 @@ export function runGroupKilled(
 }
 
 /**
- * #1202: {@link runGroupKilled} without blocking the wrapper (the private form
- * runs G6 beside G8): the same supervisor, budget, process group and answers.
- */
-export function runGroupKilledAsync(
-  bin: string,
-  args: readonly string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; deadline: number; nodePath?: string },
-): Promise<{ exitCode: number; timedOut: boolean; error: string | null }> {
-  const ms = remaining(opts.deadline);
-  return new Promise((done) => {
-    const child = spawnChild(
-      opts.nodePath ?? process.execPath,
-      ["-e", GATE_GROUP_SUPERVISOR, "--", String(ms), bin, ...args],
-      { cwd: opts.cwd, stdio: ["ignore", 2, 2, "pipe"], env: opts.env },
-    );
-    let said = "";
-    let late = false;
-    child.stdio[3]?.on("data", (b: Buffer) => {
-      if (said.length < 4096) said += b.toString("utf-8");
-    });
-    const timer = setTimeout(() => {
-      late = true;
-      child.kill("SIGKILL");
-    }, ms + SUPERVISOR_GRACE_MS);
-    let settled = false;
-    const finish = (r: { exitCode: number; timedOut: boolean; error: string | null }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      done(r);
-    };
-    child.on("error", (e) => finish({ exitCode: 127, timedOut: false, error: e.message }));
-    child.on("close", (code) => {
-      if (late || said === "timeout") finish({ exitCode: 124, timedOut: true, error: null });
-      else if (said.startsWith("error:"))
-        finish({ exitCode: 127, timedOut: false, error: said.slice(6) });
-      else finish({ exitCode: code ?? 1, timedOut: false, error: null });
-    });
-  });
-}
-
-/**
  * #895: the env of a gate command in the Container: promote's child env
  * minus every `PAPERPILOT_*` name. The wrapper's env is a RUN's env
  * (apps/api container-env.ts: the global Pacer URL + token, key
@@ -997,55 +955,6 @@ export function containerGateSpawn(
     }
     return { exitCode: r.exitCode };
   }) as SpawnFn & { timedOut: () => boolean };
-  spawn.timedOut = () => timedOut;
-  return spawn;
-}
-
-/**
- * #1202: {@link containerGateSpawn} for the private form's commands that run
- * side by side. Same command mapping, env, workers, process group and budget;
- * an unknown command is refused the same way.
- */
-export function containerBesideSpawn(
-  appRoot: string,
-  write: (line: string) => void = (line) => process.stderr.write(line),
-  deadline: number = Date.now() + GATE_RUN_TIMEOUT_MS,
-  vitestWorkers: number | null = gateVitestWorkers(),
-): BesideSpawnFn & { timedOut: () => boolean } {
-  let timedOut = false;
-  const spawn = (async (argv, { cwd }) => {
-    if (timedOut || Date.now() >= deadline) {
-      timedOut = true;
-      write(
-        `container-gate: the gate's budget is spent; not running ${argv.slice(0, 4).join(" ")}\n`,
-      );
-      return { exitCode: 124 };
-    }
-    linkWorkspaceDeps(appRoot, cwd);
-    const m = mapGateCommand(argv, cwd, appRoot);
-    if (m === "skip") return { exitCode: 0 };
-    if (m === null) {
-      write(`container-gate: refusing to run ${argv.slice(0, 4).join(" ")} (not a gate command)\n`);
-      return { exitCode: 127 };
-    }
-    const r = await runGroupKilledAsync(m.bin, m.args, {
-      cwd: m.cwd,
-      env: gateCommandEnvFor(argv, process.env, vitestWorkers),
-      deadline,
-    });
-    if (r.timedOut) {
-      timedOut = true;
-      write(
-        `container-gate: ${argv.slice(0, 4).join(" ")} ran past the gate's budget (process group killed)\n`,
-      );
-      return { exitCode: 124 };
-    }
-    if (r.error !== null) {
-      write(`container-gate: cannot start ${m.bin}: ${r.error}\n`);
-      return { exitCode: 127 };
-    }
-    return { exitCode: r.exitCode };
-  }) as BesideSpawnFn & { timedOut: () => boolean };
   spawn.timedOut = () => timedOut;
   return spawn;
 }
@@ -2653,18 +2562,16 @@ export interface ContainerVerifyGateOptions {
   /** #1044 (prefetch): tests (default: setTimeout). */
   sleep?: (ms: number) => Promise<void>;
   /**
-   * #1202 (design 58 §8.2): the PRIVATE form. Every check of the public form
-   * runs (G1-G10, all of G8's files). What differs:
+   * #1202 (design 58 §8.2): the PRIVATE form. It calls the same `runGate`
+   * with the same arguments (G1-G10, all of G8's files, in order). What differs:
    *  - T must be the commit the image was built from, whatever develop is now;
    *  - the source must be A's ungated candidate;
-   *  - the wait polls every second and G8 runs beside G6;
+   *  - the wait polls every second;
    *  - a pass gives a {@link PrivateResult} and never a `release`.
    * It has NO entry: no start body, env name or Worker call maps to it and the
    * run wrapper never passes it (`privateGate1202.test.ts`).
    */
   privateForm?: true;
-  /** #1202 (tests): {@link containerBesideSpawn} for the private form. */
-  besideSpawn?: BesideSpawnFn & { timedOut?: () => boolean };
 }
 
 /**
@@ -2897,16 +2804,6 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
         Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
         workers,
       );
-    // #1202: the private form runs G8 beside G6.
-    const besideSpawn = isPrivate
-      ? (opts.besideSpawn ??
-        containerBesideSpawn(
-          opts.appRoot,
-          undefined,
-          Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
-          workers,
-        ))
-      : undefined;
     // #895: everything is fetched; lock the egress before the gate runs.
     if (opts.lockEgress !== null) {
       let locked = false;
@@ -2933,12 +2830,8 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       log: (line) => log(`${line}\n`),
       onStage,
       ...(execRoot !== undefined ? { execRoot } : {}),
-      ...(besideSpawn !== undefined ? { besideSpawn } : {}),
     });
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
-      return fail("timed_out", "a gate command ran past the gate's budget");
-    }
-    if (besideSpawn?.timedOut?.() === true) {
       return fail("timed_out", "a gate command ran past the gate's budget");
     }
     phases.gate_ms = now() - gateStarted;
