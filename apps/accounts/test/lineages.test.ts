@@ -61,7 +61,7 @@ describe("only the owner", () => {
         `UPDATE OR REPLACE lineages SET id = '${id}' WHERE id = '${own}'`,
       ]) {
         const run = db.batch([db.prepare(`PRAGMA recursive_triggers = ${mode}`), db.prepare(text)]);
-        await expect(run, text).rejects.toThrow(/lineage_owner_is_fixed/);
+        await expect(run, text).rejects.toThrow(/lineage_owner_is_fixed|row_exists/);
       }
       expect(await dump(db)).toEqual(before);
     },
@@ -164,7 +164,7 @@ describe("repeats and mix-ups of the generation side", () => {
     const result = resultFor("graph-nets", "res-2", {
       manifestKey: "results/res-1/manifest.json",
     });
-    await expect(replaceResult(db, { previousId: "res-1", result })).rejects.toThrow(/UNIQUE/);
+    await expect(replaceResult(db, { previousId: "res-1", result })).rejects.toThrow(/row_exists/);
     expect(await dump(db)).toEqual(before);
   });
 

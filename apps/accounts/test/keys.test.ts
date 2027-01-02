@@ -82,6 +82,13 @@ describe("hash key versions", () => {
     await expect(registerHashKey(db, 2, "short", NOW)).rejects.toThrow();
   });
 
+  it("the same secret is not registered as another version", async () => {
+    const { db } = await newWorld();
+    await expect(registerHashKey(db, 2, KEY_1, NOW)).rejects.toThrow(/new secret/);
+    expect(await count(db, "hash_keys")).toBe(1);
+    await registerHashKey(db, 2, KEY_2, NOW);
+  });
+
   it("the next sign-in moves the person, the count and the limit to the new version", async () => {
     const world = await newWorld();
     const a = await join(world, "sub-a");

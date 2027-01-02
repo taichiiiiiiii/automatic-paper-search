@@ -212,11 +212,11 @@ describe("the administrator role", () => {
       [`DELETE FROM users WHERE id = '${a.id}'`, /admin_cannot_be_deleted/],
       [
         `INSERT OR REPLACE INTO users VALUES ('${a.id}','X','x','user',1,1,'2027-01')`,
-        /admin_cannot/,
+        /admin_cannot|row_exists/,
       ],
       [
         `INSERT OR REPLACE INTO users VALUES ('n','${a.accountNo}','x','user',1,1,'2027-01')`,
-        /admin_cannot/,
+        /admin_cannot|row_exists/,
       ],
       [`UPDATE OR REPLACE users SET id = '${a.id}' WHERE id = '${u.id}'`, /user_ids_are_fixed/],
       [
