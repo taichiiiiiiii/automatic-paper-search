@@ -18,6 +18,9 @@
 //      acknowledges them in the DO.
 //   1c. #1108: the route ledger (./theme-route-check.ts): stuck rows, open rows
 //      older than an hour, an open breaker.
+//   1d. #1204: a planned stop of new requests (KV `planned_pause`) is a state,
+//      not a problem: it starts no alert, and is only added to one that goes
+//      out for another reason.
 //   2. Scheduler (P1-4): on Mondays it dispatches `conference-watch.yml`
 //      (the R3 new-edition watcher) and `theme-feeds.yml`; every day it
 //      dispatches `regen-retry.yml` (#711). GitHub's own `schedule:` runs
@@ -42,6 +45,7 @@ import {
   checkWorkflows,
   type FetchLike,
   githubHeaders,
+  type PauseState,
   PRODUCTION_LAG_UNVERIFIED_KEY,
   type Problem,
   patExpiryProblems,
@@ -101,6 +105,8 @@ export interface WatchdogState {
   published_themes: number | null;
   /** #930: consecutive ticks the lag check could not verify (absent = 0). */
   lag_unverified_streak?: number;
+  /** #1204: the leftover `planned_pause` mark was already mentioned (absent = no). */
+  pause_hint_said?: true;
   last_run_at: string | null;
 }
 
@@ -162,6 +168,7 @@ export function parseState(raw: string | null): WatchdogState {
       ...(typeof v.lag_unverified_streak === "number" && v.lag_unverified_streak > 0
         ? { lag_unverified_streak: v.lag_unverified_streak }
         : {}),
+      ...(v.pause_hint_said === true ? { pause_hint_said: true as const } : {}),
     };
   } catch {
     return { ...EMPTY_STATE };
@@ -242,11 +249,34 @@ export function decideAlert(
   return { action: "none" };
 }
 
+/**
+ * #1204: the line about a planned stop, or about its mark left behind (once).
+ * The operator's `reason` stays out of it: the Issue is public.
+ */
+export function pauseNote(pause: PauseState, hintSaid: boolean): string | null {
+  if (pause.kind === "planned") {
+    return `新しいテーマの受付は、予定どおり止めている（${pause.since} から）`;
+  }
+  if (pause.kind === "left" && !hintSaid) {
+    return "受付は開いているが、わざと止めた印（KV の planned_pause）が残っている。このままだと、次に思わず止まったときに知らせが出ないことがあるので、印を消す";
+  }
+  return null;
+}
+
 export function buildSummary(
   previousFingerprint: string,
   decision: AlertDecision,
   now: Date,
+  note: string | null = null,
 ): string {
+  const text = alertText(previousFingerprint, decision, now);
+  if (note === null) return text;
+  // After the problems, so that a cut at the limit drops the note first.
+  const withNote = `${text || `${now.toISOString()} の見張り`}\n\n状態（異常ではない）: ${note}`;
+  return withNote.length > MAX_SUMMARY_CHARS ? text : withNote;
+}
+
+function alertText(previousFingerprint: string, decision: AlertDecision, now: Date): string {
   const at = now.toISOString();
   if (decision.action === "resolved") {
     // #705 re-review: an empty previous CORE fingerprint means the open
@@ -370,7 +400,7 @@ export async function runScheduled(
   const [pages, health, quotaDo, themes, github, pending, lag, publisherDaily, themeRoute] =
     await Promise.all([
       checkPages(deps.fetch, site),
-      checkHealth(env),
+      checkHealth(env, now),
       checkQuotaDurableObject(env),
       checkPublishedThemes(deps.fetch, site, state.published_themes),
       // #704: the follow-up failure window (last 24 h) is measured against
@@ -412,7 +442,7 @@ export async function runScheduled(
     lagProblems = [...carried, ...verdict];
   }
   const problems: Problem[] = [
-    ...health,
+    ...health.problems,
     ...quotaDo,
     ...pages,
     ...themes.problems,
@@ -494,15 +524,21 @@ export async function runScheduled(
   if (decision.action === "none") {
     next.alerted_followups = followupFp;
   }
+  // #1204: a planned stop never starts an alert. The leftover mark is said once,
+  // at the latest as a `note`, which only comments on an already open issue.
+  const note = pauseNote(health.pause, state.pause_hint_said === true);
+  const hint = health.pause.kind === "left" ? note : null;
+  if (health.pause.kind === "planned" || health.pause.kind === "none") delete next.pause_hint_said;
   let alertDispatched = false;
   if (live && decision.action !== "none") {
-    const summary = buildSummary(state.alerted_fingerprint, decision, now);
+    const summary = buildSummary(state.alerted_fingerprint, decision, now, note);
     const r = await dispatchWorkflowFile(deps.fetch, env, ALERT_WORKFLOW_FILE, {
       status: decision.action,
       summary,
     });
     if (r.ok) {
       alertDispatched = true;
+      if (hint) next.pause_hint_said = true;
       if (decision.action === "resolved") {
         next.alerted_fingerprint = "";
         next.alerted_at = null;
@@ -521,7 +557,16 @@ export async function runScheduled(
       // State is not advanced: the next run retries the same alert.
       log(`watchdog: alert dispatch failed: ${r.detail}`);
     }
+  } else if (live && hint) {
+    const r = await dispatchWorkflowFile(deps.fetch, env, ALERT_WORKFLOW_FILE, {
+      status: "note",
+      summary: buildSummary(state.alerted_fingerprint, decision, now, hint),
+    });
+    if (r.ok) next.pause_hint_said = true;
+    else log(`watchdog: note dispatch failed: ${r.detail}`);
   }
+  if (note) log(`watchdog: state, not a problem: ${note}`);
+  if (health.pause.kind === "planned") log(`watchdog: planned pause: ${health.pause.reason}`);
 
   log(
     `watchdog: ${problems.length} problem(s); decision=${decision.action}; ` +

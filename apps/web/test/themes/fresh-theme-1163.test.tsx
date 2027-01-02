@@ -225,6 +225,8 @@ beforeEach(() => {
       expect(init?.headers).toBeUndefined();
       expect(init?.credentials).toBe("omit");
       expect(init?.cache).toBe("no-store");
+      // #1204: the page also reads the accept switch for its button's label.
+      if (url === HEALTH) return json({ accepting: false });
       const name = new URL(url).searchParams.get("name");
       return name === null ? world.lookup() : world.file(name as Name);
     }),
@@ -242,7 +244,8 @@ function open(query: string) {
   search = query;
   window.history.replaceState(null, "", `/themes/${query ? `?${query}` : ""}`);
 }
-const asked = () => calls.filter((url) => url.startsWith(API));
+const HEALTH = `${API}/api/health`;
+const asked = () => calls.filter((url) => url.startsWith(API) && url !== HEALTH);
 const LOOKUP = `${API}/api/themes/fresh?slug=${SLUG}`;
 const fileUrl = (name: Name) => `${API}/api/themes/fresh/file?slug=${SLUG}&name=${name}`;
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
@@ -311,7 +314,7 @@ describe("#1163: nothing to show from the Worker = the page as before", () => {
   });
 });
 
-describe("#1163: the site's own data always wins, without a request", () => {
+describe("#1163: the site's own data always wins, without asking for it", () => {
   it.each([
     ["a published theme", "theme=gnn"],
     ["no theme in the URL", ""],

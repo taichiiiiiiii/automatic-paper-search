@@ -42,6 +42,7 @@ import {
 } from "../../lib/themes-fresh";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "../../lib/themes-gallery";
 import { eligibleThemeManifest, pickDefaultSlug, safeDisplayCount } from "../../lib/themes-gallery";
+import { PAUSED_MESSAGE_JA, REQUEST_STATE_UNKNOWN_JA } from "../../lib/themes-paused";
 import type { LineageArtifact } from "../../lib/themes-quality";
 import { SLUG_RE } from "../../lib/themes-slug";
 import { PublicationNotice } from "../lineage/publication-badge";
@@ -105,29 +106,63 @@ function redirectToTheme(slug: string): void {
   window.location.href = `${BASE_PATH}/themes/?theme=${encodeURIComponent(slug)}`;
 }
 
+/** #1204: the request button while requests are not (known to be) accepted. */
+const REQUEST_INFO_LABEL = "新しいテーマの受付について";
+
 /**
- * The theme request form, shown only while the Worker reports
- * `accepting: true` on /api/health (design doc 41 D1: requested themes
- * are published as unaudited right away, so the form no longer waits for
- * an eligible lineage). Fail closed: while checking nothing is shown, and
- * a paused/unreachable Worker shows a short notice instead of the form.
+ * The Worker's switches: read once with the page (the request button's label
+ * depends on them), and again each time the panel is opened while requests are
+ * not accepted. Once they are, nothing is asked again, so an open form is never
+ * taken away from the reader: the POST route checks the same switch.
+ * null = no answer yet.
  */
-function ThemeRequestGate({ initialTheme }: { initialTheme?: string }) {
+function useThemeApiState(panelOpen: boolean): ThemeApiState | null {
   const [api, setApi] = useState<ThemeApiState | null>(null);
+  const answered = useRef(false);
+  const again = panelOpen && !api?.accepting;
   useEffect(() => {
+    if (!again && answered.current) return;
     let cancelled = false;
     fetchThemeApiState(API_BASE).then((now) => {
-      if (!cancelled) setApi(now);
+      if (cancelled) return;
+      answered.current = true;
+      // No usable answer this time: keep what the Worker said before.
+      setApi((before) => (before === null || now.accepting || now.paused ? now : before));
     });
     return () => {
       cancelled = true;
     };
-  }, []);
-  if (api === null) return null;
-  if (!api.accepting) {
+  }, [again]);
+  return api;
+}
+
+/**
+ * The theme request form, shown only while the Worker reports
+ * `accepting: true` on /api/health (design doc 41 D1: requested themes
+ * are published as unaudited right away, so the form no longer waits for
+ * an eligible lineage). Fail closed: everything else is one short text. Only
+ * the Worker's own "not accepting" says why (#1204); without an answer the
+ * text claims nothing. One element, so that a late answer is announced.
+ */
+function ThemeRequestGate({
+  api,
+  initialTheme,
+}: {
+  api: ThemeApiState | null;
+  initialTheme?: string;
+}) {
+  if (!api?.accepting) {
     return (
-      <p className="mt-4 text-sm text-ink-subtle" data-theme-request="closed">
-        現在、新しいテーマの受付を停止しています。
+      <p
+        role="status"
+        className="text-sm text-ink-muted"
+        data-theme-request={api === null ? "checking" : api.paused ? "paused" : "unknown"}
+      >
+        {api === null
+          ? "新しいテーマの受付の状態を確かめています…"
+          : api.paused
+            ? PAUSED_MESSAGE_JA
+            : REQUEST_STATE_UNKNOWN_JA}
       </p>
     );
   }
@@ -172,6 +207,8 @@ export function ThemesClient() {
 
   const [state, setState] = useState<ViewState>({ phase: "loading" });
   const [aboutOpen, setAboutOpen] = useState(false);
+  const api = useThemeApiState(aboutOpen);
+  const accepting = api?.accepting === true;
   // #521 U10: WebKit/Safari does not focus a clicked button, so without
   // explicit moves the reader's focus fell on <body> after opening or
   // closing the request panel. Opening focuses the panel (Tab then reaches
@@ -464,7 +501,7 @@ export function ThemesClient() {
           公開基準を満たしたコレクションはまだありません。自動検査に合格するまでテーマ名・件数・グラフ・操作は公開しません。
         </p>
         <div className="mx-auto mt-4 max-w-md text-left">
-          <ThemeRequestGate />
+          <ThemeRequestGate api={api} />
         </div>
         <p className="mt-4 text-sm">
           <a href="/" className="text-accent-strong underline">
@@ -525,7 +562,9 @@ export function ThemesClient() {
               </>
             )}
           </span>
+          {/* #1204: only while requests are accepted, like the form itself. */}
           {slugFallback.reason !== "blocked" &&
+            (accepting || !API_BASE) &&
             (API_BASE ? (
               <button
                 type="button"
@@ -576,7 +615,17 @@ export function ThemesClient() {
             onClick={toggleAbout}
             className="inline-flex min-h-9 items-center rounded-md border border-accent px-3 py-1 text-xs font-medium text-accent-strong hover:bg-accent/10 sm:text-sm"
           >
-            {aboutOpen ? "✕ 閉じる" : "＋ 新しいテーマを依頼"}
+            {/* #1204: until the Worker says it accepts requests, the label
+                invites nobody. The hidden copy of the longest label keeps the
+                button's size the same in every state (no layout shift). */}
+            <span className="grid">
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+                {REQUEST_INFO_LABEL}
+              </span>
+              <span className="col-start-1 row-start-1">
+                {aboutOpen ? "✕ 閉じる" : accepting ? "＋ 新しいテーマを依頼" : REQUEST_INFO_LABEL}
+              </span>
+            </span>
           </button>
         </div>
         <h1 className="mt-2 font-serif text-2xl font-bold text-ink" data-theme-title>
@@ -616,17 +665,22 @@ export function ThemesClient() {
           <section
             id="hero-details"
             ref={aboutPanelRef}
-            aria-label="新しいテーマの依頼"
+            aria-label={accepting ? "新しいテーマの依頼" : REQUEST_INFO_LABEL}
             tabIndex={-1}
             className="mt-3 rounded-md border border-rule bg-surface p-4"
           >
-            <p className="text-sm text-ink-muted">
-              系譜データは、構造・識別子・関係根拠を検査する自動検査に合格したものだけ公開します。
-            </p>
-            <p className="mt-1 text-sm text-ink-subtle">
-              人が内容を確認した系譜は「監査済み」、まだ確認していない系譜は「未監査（自動生成）」と表示します。依頼したテーマは、自動検査に合格するとまず未監査として公開されます。
-            </p>
+            {accepting && (
+              <>
+                <p className="text-sm text-ink-muted">
+                  系譜データは、構造・識別子・関係根拠を検査する自動検査に合格したものだけ公開します。
+                </p>
+                <p className="mt-1 text-sm text-ink-subtle">
+                  人が内容を確認した系譜は「監査済み」、まだ確認していない系譜は「未監査（自動生成）」と表示します。依頼したテーマは、自動検査に合格するとまず未監査として公開されます。
+                </p>
+              </>
+            )}
             <ThemeRequestGate
+              api={api}
               key={requestPrefill ?? ""}
               initialTheme={requestPrefill ?? undefined}
             />

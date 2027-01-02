@@ -351,10 +351,12 @@ export class ThemePage {
   }
   /** #521 U10: the header toggle that opens/closes the request panel. */
   get requestToggle(): Locator {
-    return this.page.getByRole("button", { name: /^(＋ 新しいテーマを依頼|✕ 閉じる)$/ });
+    return this.page.getByRole("button", {
+      name: /^(＋ 新しいテーマを依頼|新しいテーマの受付について|✕ 閉じる)$/,
+    });
   }
   get requestPanel(): Locator {
-    return this.page.getByRole("region", { name: "新しいテーマの依頼" });
+    return this.page.getByRole("region", { name: /^新しいテーマの(依頼|受付について)$/ });
   }
   get requestThemeInput(): Locator {
     return this.requestPanel.locator('input[name="theme"]');

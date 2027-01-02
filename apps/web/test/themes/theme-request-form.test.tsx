@@ -31,6 +31,7 @@ import { ThemesClient } from "../../components/themes/ThemesClient";
 import { BASE_PATH } from "../../lib/config";
 import * as dataThemes from "../../lib/data-themes";
 import { ARTIFACT_VERSION, QUALITY_VERSION, type QualityRow } from "../../lib/lineage/core";
+import { PAUSED_MESSAGE_JA } from "../../lib/themes-paused";
 import {
   POLL_INTERVAL_MS,
   PROGRESS_SLOW_AFTER_MS,
@@ -497,6 +498,7 @@ describe("ThemesClient: onReady redirect target (M4 review2 MEDIUM-1: relative ?
     vi.spyOn(dataThemes, "pollThemeQualityOutcome").mockResolvedValue("ready");
     vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
       accepting: true,
+      paused: false,
       freshOn: false,
     });
     vi.stubGlobal(
@@ -590,7 +592,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     mockThemeData([]);
     const accepting = vi
       .spyOn(dataThemes, "fetchThemeApiState")
-      .mockResolvedValue({ accepting: true, freshOn: false });
+      .mockResolvedValue({ accepting: true, paused: false, freshOn: false });
     render(<ThemesClient />);
     expect(await screen.findByText("系譜は品質監査中です")).toBeTruthy();
     expect(await screen.findByLabelText(/テーマを依頼する/)).toBeTruthy();
@@ -601,10 +603,11 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     mockThemeData([]);
     vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
       accepting: false,
+      paused: true,
       freshOn: false,
     });
     render(<ThemesClient />);
-    expect(await screen.findByText("現在、新しいテーマの受付を停止しています。")).toBeTruthy();
+    expect(await screen.findByText(PAUSED_MESSAGE_JA)).toBeTruthy();
     expect(screen.queryByLabelText(/テーマを依頼する/)).toBeNull();
   });
 
@@ -612,6 +615,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     mockThemeData([UNAUDITED_ROW]);
     vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
       accepting: false,
+      paused: true,
       freshOn: false,
     });
     render(<ThemesClient />);
@@ -628,6 +632,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     mockThemeData([THEME_ROW]);
     vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
       accepting: false,
+      paused: true,
       freshOn: false,
     });
     render(<ThemesClient />);
@@ -671,11 +676,25 @@ describe("fetchThemeApiState", () => {
         freshOn,
       );
     }
+    // #1204: "paused" only when the Worker says so; anything else is not known.
+    for (const [status, body, paused] of [
+      [200, { accepting: false }, true],
+      [200, { accepting: true }, false],
+      [200, { accepting: "false" }, false],
+      [200, {}, false],
+      [200, null, false],
+      [503, { accepting: false }, false],
+    ] as const) {
+      vi.stubGlobal("fetch", respond(status, body));
+      expect((await dataThemes.fetchThemeApiState("https://api.example.test")).paused).toBe(paused);
+    }
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.reject(new TypeError("CORS"))),
     );
     expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).paused).toBe(false);
     expect((await dataThemes.fetchThemeApiState("")).accepting).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("")).paused).toBe(false);
   });
 });

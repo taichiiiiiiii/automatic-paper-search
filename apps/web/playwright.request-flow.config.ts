@@ -34,7 +34,7 @@ const API_HOST = new URL(API_BASE).host;
 const CI = !!process.env.CI;
 const PERSIST = join(tmpdir(), `paperpilot-request-flow-${process.pid}`);
 
-export default defineConfig({
+export default defineConfig<{ stubApiHealth: boolean }>({
   testDir: "./e2e-integration",
   testMatch: "**/*.int.ts",
   outputDir: "./test-results/request-flow",
@@ -56,6 +56,8 @@ export default defineConfig({
     locale: "ja-JP",
     timezoneId: "Asia/Tokyo",
     ignoreHTTPSErrors: true,
+    // The real local Worker answers /api/health (e2e/support/fixtures.ts).
+    stubApiHealth: false,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     launchOptions: {

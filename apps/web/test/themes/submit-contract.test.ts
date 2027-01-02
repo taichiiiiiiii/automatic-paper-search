@@ -9,6 +9,7 @@
 // build's CSP/escaping contract instead of a VM harness.
 import { describe, expect, it } from "vitest";
 import { safeDisplayCount } from "../../lib/themes-gallery";
+import { PAUSED_MESSAGE_JA } from "../../lib/themes-paused";
 import {
   interpretThemesPostResponse,
   issueUrlFor,
@@ -157,13 +158,16 @@ describe("interpretThemesPostResponse(): Worker-failure status -> Japanese messa
     expect(outcome).toEqual({ kind: "invalid", message: THEME_INPUT_INVALID_MESSAGE });
   });
 
-  it("§4.2-7 \"paused\" maps to the design doc's fixed Japanese copy, never the Worker's English message", () => {
+  it('§4.2-7 "paused" maps to the fixed Japanese copy, never the Worker\'s English message', () => {
     const outcome = interpretThemesPostResponse(503, {
       ok: false,
       status: "paused",
       message: "theme submissions are temporarily paused; please check back later",
     });
-    expect(outcome).toEqual({ kind: "paused", message: "現在受付を一時停止しています" });
+    expect(outcome).toEqual({ kind: "paused", message: PAUSED_MESSAGE_JA });
+    expect(PAUSED_MESSAGE_JA).toBe(
+      "新しいテーマの受付は、いま止めています。自分だけの家系図を作れるアカウント機能を準備しています。公開中のテーマは、これまでどおり見られます。",
+    );
   });
 });
 
