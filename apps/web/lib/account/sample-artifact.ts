@@ -1,12 +1,13 @@
 /** Made-up papers for the sample lineage viewer. Not real research. */
 import { ARTIFACT_VERSION } from "../lineage/core";
 import type { LineageArtifact, LineageEdge } from "../themes-quality";
+import SAMPLE_EDGES from "./sample-edges.json";
 
-function edge(src: string, dst: string, relation: string): LineageEdge {
+function edge(src: string, dst: string, kind: string): LineageEdge {
   return {
     src,
     dst,
-    relation,
+    relation: kind,
     confidence: 0.8,
     rationale: "見本の根拠です。実際の論文の引用ではありません。",
     provenance: {
@@ -43,14 +44,10 @@ export function sampleArtifact(theme: string): LineageArtifact {
       paper("f", "F", 2022, 150),
       paper("g", "G", 2023, 40),
     ],
-    edges: [
-      edge("sample:a", "sample:b", "extends"),
-      edge("sample:a", "sample:c", "baseline_only"),
-      edge("sample:b", "sample:d", "extends"),
-      edge("sample:b", "sample:e", "baseline_only"),
-      edge("sample:d", "sample:f", "contrasts"),
-      edge("sample:d", "sample:g", "extends"),
-    ],
+    // Kept as data: this file does not interpret relations.
+    edges: (SAMPLE_EDGES as [string, string, string][]).map(([src, dst, kind]) =>
+      edge(`sample:${src}`, `sample:${dst}`, kind),
+    ),
     clusters: [],
     meta: { generated_at: "2027-02-03T03:00:00Z" },
   };

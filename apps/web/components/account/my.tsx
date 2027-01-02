@@ -52,6 +52,14 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  // After a removal the row (and its button) is gone: once the dialog has
+  // closed, go to the heading.
+  const removed = useRef(false);
+  useEffect(() => {
+    if (removal || !removed.current) return;
+    removed.current = false;
+    heading.current?.focus();
+  }, [removal]);
   // A theme kept over a sign-in or a retry opens the form again.
   useEffect(() => {
     const draft = takeDraft();
@@ -166,10 +174,9 @@ function Loaded({ data, refresh }: { data: Overview; refresh: () => void }) {
             setMessage(
               NOTICE_TEXT[removal.kind === "delete" ? "lineage_deleted" : "request_cancelled"],
             );
+            removed.current = true;
             setRemoval(null);
             refresh();
-            // After the dialog has closed: nothing outside it takes focus before.
-            window.setTimeout(() => heading.current?.focus(), 0);
           }}
         />
       )}

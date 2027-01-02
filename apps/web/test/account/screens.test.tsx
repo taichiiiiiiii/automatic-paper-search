@@ -50,12 +50,15 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 /** No link on a private screen opens a public Issue, and no link that leaves
  * the site carries a theme name. */
 function expectNoLeak(...themes: string[]) {
-  const words = themes.flatMap((t) => [t, ...t.split(" ")]).map((w) => w.toLowerCase());
+  // The whole name, whatever joins its words (the repository's own URL
+  // contains 「search」).
+  const plainWords = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  const words = themes.map(plainWords);
   for (const a of document.querySelectorAll("a[href]")) {
     const url = a.getAttribute("href") ?? "";
     expect(url).not.toMatch(/\/issues/);
     if (!/^[a-z]+:\/\//i.test(url)) continue;
-    const plain = decodeURIComponent(url.replace(/\+/g, " ")).toLowerCase();
+    const plain = plainWords(decodeURIComponent(url.replace(/\+/g, " ")));
     for (const word of words) expect(plain).not.toContain(word);
   }
 }
