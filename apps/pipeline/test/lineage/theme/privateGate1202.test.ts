@@ -600,3 +600,44 @@ describe("#1202: nothing outside can choose it", () => {
     ]);
   });
 });
+
+describe("#1202: the guards around the gate hold in the private form too", () => {
+  it("an egress that does not lock: no gate", async () => {
+    const { r, commands } = await run({ lockEgress: async () => false });
+    expect([r.verdict, r.summary.reason, commands]).toEqual([null, "egress_lock_failed", []]);
+  });
+
+  it("the image's commit, but other gate code than its record: no gate", async () => {
+    const appRoot = image(BUILT.tip);
+    const f = "apps/pipeline/src/release/gate/gate.ts";
+    put(appRoot, f, `${readFileSync(join(REAL, f), "utf-8")}\n`);
+    writeFileSync(
+      join(appRoot, IMAGE_CODE_FILE),
+      serializeImageCodeRecord(buildImageCodeRecord(appRoot, BUILT.tip)),
+    );
+    const { r, commands } = await run({ appRoot });
+    expect([r.verdict, r.summary.reason, commands]).toEqual([null, "code_drift", []]);
+  });
+
+  it("a gate command past the budget: no verdict, no result", async () => {
+    const spawn = Object.assign(() => ({ exitCode: 0 }), { timedOut: () => true });
+    const { r } = await run({ spawn });
+    expect([r.verdict, r.summary.reason]).toEqual([null, "timed_out"]);
+    expect(r.privateResult).toBeUndefined();
+  });
+
+  it("other bytes under a candidate's sha256: no gate", async () => {
+    const manifest = candidateManifest(BUILT, good());
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === tarballUrl(BUILT.tip)) return new Response(new Uint8Array(BUILT.tarball));
+      const named = new URL(url).pathname.slice(RUN_VERIFY_OBJECT_PREFIX.length);
+      const isManifest = new URL(url).pathname === RUN_VERIFY_MANIFEST_PATH;
+      return new Response(new Uint8Array(isManifest ? manifest : Buffer.from("other")), {
+        headers: { "x-paperpilot-sha256": isManifest ? sha256(manifest) : named },
+      });
+    }) as typeof fetch;
+    const { r, commands } = await run({ fetchImpl });
+    expect([r.verdict, r.summary.reason, commands]).toEqual([null, "candidate_mismatch", []]);
+  });
+});
