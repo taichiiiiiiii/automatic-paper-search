@@ -441,6 +441,8 @@ export class SlotPermits implements StartPermit {
         open.push({ ask, run_id: spec.runId });
       });
       this.current = ask.id;
+      // What `prior` and older runs left to report, before this one asks.
+      this.sweepLater();
     } catch (error) {
       this.failed("not stored", error);
       return enforce ? unavailable() : null;

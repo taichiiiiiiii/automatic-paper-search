@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — Container を起こす前に、費用の許しを取る（スイッチは切。Refs #1194・#1188・#1184）
+
+- 生成・検査・練習・運用者の起動が、どれも起こす前に同じ台帳へ「最悪の額」を取り置き、止まったと確かめてから実際の時間に直す。
+- スイッチは pipeline の Worker の `COST_PERMIT`（`off`・`record`・`enforce`）。無い間は `off` で、読み書きもせず、動きは今までどおり。`record` は数えるだけで、断らず、待たせない。
+- 今月の数は、運用者だけが `GET /api/theme-route/cost` で見る。テーマ名と依頼の番号は出ない。
+- 使い始めるには Container の配備が要る。関門のコードの組は変わらない。
+
 ### Docs — 作った本人だけが見られる家系図とアカウントの設計（Refs #1188）
 
 - 今後作る家系図を、作った本人のアカウントにだけ残す形を設計した（設計 58）。公開中の 22 テーマは見本のまま。
