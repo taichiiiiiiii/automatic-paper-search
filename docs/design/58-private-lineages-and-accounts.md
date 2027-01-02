@@ -14,6 +14,7 @@
 - 作るには Google でログインします。パスワードは預かりません。Google のメールアドレスと名前も保存しません。画面に出す名前は、本人が決めます。
 - 作った家系図は「自分の家系図」に残り、1 つずつ消せます。アカウントごと消すこともできます。
 - アカウントは「一般の利用者」と「管理者」の 2 種類です。管理者だけが使える管理画面を作ります（§10）。最初の管理者はオーナーです。
+- 記録は Cloudflare のデータベース（D1）に置きます（決定済み）。今の月 5 ドルに収まる見込みです。消したデータは、すぐ見えなくなり、復元用の記録からは最長 30 日で消えます。
 - 今公開している 22 テーマは見本として、ログインなしで見られるままです。
 
 **良くなること**
@@ -41,6 +42,7 @@
 | **決定** | 公開中の 22 テーマは見本として公開のまま |
 | **決定** | アカウントは「一般の利用者」と「管理者」の 2 種類 |
 | **決定** | アカウントの作成と、そのまわりの画面を作る（§3） |
+| **決定** | データベースは Cloudflare D1。ログインは外部の会社の確認を使って自分たちで作り、パスワードは持たない |
 | 変えない | 家系図の作り方、関係の判定、品質の検査の強さ |
 | 変えない | LLM を使わないこと、arXiv・Semantic Scholar（S2）への間隔 |
 | 変えない | 学会のカタログと学会の系譜（ログインなしで見られる） |
@@ -153,7 +155,7 @@
 > 今月の利用　新しく作った家系図 1 / 3 件　次に増える日 3月1日
 > 持っている家系図　4 / 50 件
 > アカウント番号　7K3M-92QD（問い合わせのときに使います）
-> ［ほかの端末も全部ログアウト］
+> ［ほかの端末も全部ログアウト］　［自分のデータを書き出す］
 > **アカウントを消す**　［アカウントを消す…］
 
 - **表示名は本人が決めたもの**（D-58-15 ★）。Google の名前は受け取らない。空なら「利用者」。本人の画面にだけ出す。
@@ -166,6 +168,7 @@
 1. > **アカウントを消しますか？**
    > 家系図 4 件と、アカウントが消えます。**元に戻せません。** 作成中のものは取り消されます。
    > 復元用の記録からは最長 30 日で消えます。今月の作成件数だけは翌月末まで残ります。
+   > ［先にデータを書き出す］
    > ［やめる］［Google で確かめて進む］
 2. 同じ Google アカウントで戻った時だけ、最後の［アカウントを消す］を出す。終わると「アカウントを消しました。ご利用ありがとうございました。」と出し、ログイン前の画面に戻る。
 
@@ -197,7 +200,7 @@
 | GitHub（OAuth） | 同上 | 研究者・開発者には合う | 持たない人が多い。OIDC ではなく、ID を API で 1 回聞く |
 | メールのリンク | 月 3,000 通まで込み、超えた分は 1,000 通 $0.35 | 外部のアカウントが要らない | **メールアドレスを預かる**。独自ドメインが先に要る。他人へ送りつける悪用、迷惑メール扱い |
 | パスキー | 0 | 外部の会社に頼らない。偽サイトに強い | 端末をなくしたときの復旧に別の方法が要る。ドメインを変えると使えなくなる |
-| 外部サービス（Clerk） | 月 50,000 人（翌日以降に戻った人）まで無料、Pro は月 $25 | 早く作れる。画面が付く | 個人情報を持つ会社が 1 つ増える。外部の JS と CSP の変更 |
+| 外部サービス（Clerk）。**採らない**（D-58-22） | 月 50,000 人（翌日以降に戻った人）まで無料、Pro は月 $25 | 早く作れる。画面が付く | 個人情報を持つ会社が 1 つ増える。外部の JS と CSP の変更 |
 | Cloudflare Access | 無料枠は 50 人 | 設定だけで動く | 社内向け。50 人で止まり、独自ドメインが要る |
 
 ### 4.1 Google のアカウントが無い人のために、メールでの作成も足すか
@@ -273,26 +276,15 @@
 
 | 置き場所 | 入れるもの | 理由 |
 |---|---|---|
-| ★ D1 | 利用者・セッション・持ち主・依頼・件数 | 表の結びつきと一括の削除ができる。読み取りの写し（read replication）は使わず、ログアウトと削除をすぐ効かせる |
+| **D1（決定済み、D-58-20）** | 利用者・セッション・持ち主・依頼・件数・管理者の記録 | 表の結びつきと一括の削除ができる。読み取りの写し（read replication）は使わず、ログアウトと削除をすぐ効かせる |
 | R2（新しい非公開バケット） | `lineage.json` など結果のファイル | 大きさに合う。今の 22 件は中央値 約 0.4 MB、最大 約 1.8 MB【実測】。書き・消しはすぐ全体に効く |
 | DO（今ある台帳） | 全体の月の上限、作成中の重複 | 正確に数える仕組みがもうある |
 | KV | 使うか切るかのスイッチだけ | 反映に 60 秒以上かかることがあり、権限の判断には使えない |
 
-| 表 | 主な欄 |
-|---|---|
-| `users` | `id`（乱数）、`provider`、`subject_hash`、`created_at`、`last_login_month`、`notice_version`、`account_no`（乱数）、`display_name`、`role`（`user` か `admin`。初めは必ず `user`）、`suspended_at`、`month_limit`（空なら全体の既定） |
-| `sessions` | `token_hash`、`user_id`、`created_at`、`last_seen_day`、`expires_at` |
-| `lineages` | `id`（乱数）、`user_id`、`result_id`、`title`、`created_at` |
-| `requests` | `id`、`user_id`、`build_id`、`state`、`created_at` |
-| `usage` | `subject_hash`、`month`、`new_builds`、`reuses` |
-| `results` | `id`、`theme_key`、`theme`、`built_at`、`rules_version`、`files`（sha256・大きさ）、`unowned_since` |
-| `settings` | 受付の停止、月の上限（10 まで）、1 人の既定 |
-| `admin_passkeys`・`admin_sessions` | 管理者のパスキーの公開鍵、短いセッションのハッシュ（§10.3） |
-| `admin_views` | 例外として中身を開く許し（§10.5） |
-| `admin_audit` | 管理者の操作の記録。足すだけ（§10.6） |
+表の中身は §5.7。
 
 - `subject_hash` は `HMAC-SHA256(秘密の鍵, 発行者 + sub)`。表だけが漏れても Google の ID は読めない。**鍵をなくすと、全員が自分の家系図に戻れなくなる。** 鍵はオーナーがパスワード管理に控える。
-- `results` に利用者の欄は無い。だれの物かは `lineages` だけが知る。
+- `results` に利用者の欄は無い。だれの物かを知るのは `lineages`（と、作成中の `requests`）だけ。
 
 ### 5.5 読むたびの権限
 
@@ -314,6 +306,260 @@
 | ログ | テーマ名・ID・cookie を出さない | §6.3 |
 
 運営者にも読めない暗号化は採らない。サーバーが作って検査するので中身は一度は見え、鍵をなくした人の家系図も戻せなくなる。**画面と説明には「ほかの利用者には見えません」と書き、「だれにも見えません」とは書かない。**
+
+### 5.7 データベース（D1、決定済み）と表
+
+**オーナーの決定（2027-01-02）: Cloudflare D1。**
+
+| | **D1** | Neon（Postgres） | Supabase（Postgres） |
+|---|---|---|---|
+| 月の費用 | 今の $5 に込み（読み 250 億行・書き 5,000 万行・5 GB） | 無料枠あり。有料は使った分（計算 $0.106/CU 時、保存 $0.35/GB） | 無料枠あり。Pro は $25 から |
+| 使わない時の休止 | 読んだ文書に休止の記載は無い | 5 分で止まる。有料なら切れる | 無料は 1 週間使わないと止まる。有料は止まらない |
+| 過去に戻す | 30 日。追加の料金なし | 有料。$0.20/GB 月 | Pro は毎日の写しを 7 日。任意の時点に戻すのは 7 日分で月 $100 |
+| 管理の手間 | 今の Cloudflare の中だけ | 会社・鍵・請求が 1 つ増える | 同じ |
+
+理由は、**追加の費用が無く、30 日戻せて、個人の情報を持つ会社が増えない**こと。代わりに受け入れる弱さ:
+
+- 1 つの DB は要求を 1 つずつ順に処理し、大きさは 10 GB まで。見込みの量では問題にならない【推定】。
+- 読んでから決めて書く、をまたぐ長い取引は作れない。条件つきの 1 文と `batch()`（全部成功か、全部取り消し）で書く。
+- 復元は**その場で上書き**。別の DB に写して見比べることは、まだできない。
+
+ログインは、外部の会社（Google）の確認を使って自分たちの側で作る。**パスワードの欄は、どの表にも無い。**
+
+**最初の表**（PR 1）。この SQL は手元の SQLite 3.53 で通し、下の守りが効くことを確かめた。**D1 の上ではまだ試していない。**
+
+```sql
+-- 時刻は全部 UTC の秒。ID は 128 bit の乱数（文字）
+CREATE TABLE users (
+  id               TEXT PRIMARY KEY,
+  account_no       TEXT NOT NULL UNIQUE,            -- 問い合わせ用。ログインには使えない
+  display_name     TEXT NOT NULL DEFAULT '利用者' CHECK (length(display_name) BETWEEN 1 AND 20),
+  role             TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin')),
+  month_limit      INTEGER CHECK (month_limit BETWEEN 0 AND 10),   -- NULL = 全体の既定
+  suspended_at     INTEGER,
+  notice_version   INTEGER NOT NULL,                -- 同意した説明文の版
+  created_at       INTEGER NOT NULL,
+  last_login_month TEXT NOT NULL,                   -- '2027-02'
+  CHECK (role <> 'admin' OR suspended_at IS NULL)   -- 管理者は停止できない
+) STRICT;
+
+CREATE TABLE identities (                           -- ログインの方法。後から足せる
+  provider     TEXT NOT NULL,                       -- 'google'
+  subject_hash TEXT NOT NULL,                       -- HMAC-SHA256。元の番号は置かない
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   INTEGER NOT NULL,
+  PRIMARY KEY (provider, subject_hash)
+) STRICT;
+CREATE INDEX identities_user ON identities(user_id);
+
+CREATE TABLE sessions (
+  token_hash    TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at    INTEGER NOT NULL,
+  last_seen_day TEXT NOT NULL,
+  expires_at    INTEGER NOT NULL
+) STRICT;
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_expiry ON sessions(expires_at);
+
+CREATE TABLE results (                              -- できた家系図。だれの物かは書かない
+  id            TEXT PRIMARY KEY,
+  theme_key     TEXT NOT NULL,
+  theme         TEXT NOT NULL,
+  rules_version TEXT NOT NULL,
+  manifest_key  TEXT NOT NULL,                      -- R2 の目録。画面には渡さない
+  manifest_sha  TEXT NOT NULL,
+  papers        INTEGER NOT NULL,
+  state         TEXT NOT NULL CHECK (state IN ('ready','stopped')),
+  built_at      INTEGER NOT NULL,
+  unowned_since INTEGER
+) STRICT;
+CREATE INDEX results_reuse ON results(theme_key, rules_version, built_at);
+CREATE INDEX results_unowned ON results(unowned_since);
+
+CREATE TABLE lineages (                             -- 持ち主と結果を結ぶ、ただ 1 つの表
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  result_id  TEXT NOT NULL REFERENCES results(id) ON DELETE RESTRICT,
+  title      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, result_id)
+) STRICT;
+CREATE INDEX lineages_result ON lineages(result_id);
+
+CREATE TABLE requests (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  build_id   TEXT,                                  -- 同じ生成を 2 人で待てる
+  theme_key  TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  state      TEXT NOT NULL CHECK (state IN ('waiting','building','done','failed','cancelled')),
+  reason     TEXT,                                  -- 符号だけ
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
+CREATE INDEX requests_build ON requests(build_id);
+CREATE INDEX requests_queue ON requests(state, created_at);
+
+CREATE TABLE usage (                                -- 退会しても翌月末まで残す
+  provider     TEXT NOT NULL,
+  subject_hash TEXT NOT NULL,
+  month        TEXT NOT NULL,
+  new_builds   INTEGER NOT NULL DEFAULT 0 CHECK (new_builds >= 0),
+  reuses       INTEGER NOT NULL DEFAULT 0 CHECK (reuses >= 0),
+  PRIMARY KEY (provider, subject_hash, month)
+) STRICT;
+
+CREATE TABLE settings (
+  only_row           INTEGER PRIMARY KEY CHECK (only_row = 1),
+  accepting          INTEGER NOT NULL DEFAULT 0 CHECK (accepting IN (0,1)),
+  month_cap          INTEGER NOT NULL DEFAULT 10 CHECK (month_cap BETWEEN 0 AND 10),
+  default_user_limit INTEGER NOT NULL DEFAULT 3 CHECK (default_user_limit BETWEEN 0 AND 10)
+) STRICT;
+INSERT INTO settings (only_row) VALUES (1);         -- 初めは受付を閉じておく
+
+CREATE TABLE deletions (                            -- 復元の後に当て直すための控え（§5.9）
+  seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind      TEXT NOT NULL CHECK (kind IN ('user','lineage','role_removed','suspended','result_stopped')),
+  target_id TEXT NOT NULL,
+  at        INTEGER NOT NULL,
+  copied_at INTEGER                                 -- R2 に写した時刻
+) STRICT;
+
+-- 持ち主がいなくなった結果に印を付け、戻ったら外す
+CREATE TRIGGER lineage_gone AFTER DELETE ON lineages
+WHEN NOT EXISTS (SELECT 1 FROM lineages WHERE result_id = OLD.result_id)
+BEGIN UPDATE results SET unowned_since = unixepoch() WHERE id = OLD.result_id; END;
+CREATE TRIGGER lineage_added AFTER INSERT ON lineages
+BEGIN UPDATE results SET unowned_since = NULL WHERE id = NEW.result_id; END;
+
+-- 管理者は、先に役を外さないと消せない。最後の 1 人の役は外せない
+CREATE TRIGGER admin_no_delete BEFORE DELETE ON users WHEN OLD.role = 'admin'
+BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
+CREATE TRIGGER admin_keep_one BEFORE UPDATE OF role ON users
+WHEN OLD.role = 'admin' AND NEW.role <> 'admin'
+ AND (SELECT count(*) FROM users WHERE role = 'admin') <= 1
+BEGIN SELECT RAISE(ABORT, 'last_admin'); END;
+CREATE TRIGGER admin_no_replace BEFORE INSERT ON users
+WHEN EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND (id = NEW.id OR account_no = NEW.account_no))
+BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
+```
+
+**管理の表**（PR 9）
+
+```sql
+CREATE TABLE admin_passkeys (
+  credential_id TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key    TEXT NOT NULL,
+  sign_count    INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL
+) STRICT;
+CREATE TABLE admin_enroll_codes (                   -- 画面の外で出す 1 回きりの登録コード
+  code_hash  TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+) STRICT;
+CREATE TABLE admin_sessions (
+  token_hash   TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_used_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+) STRICT;
+CREATE TABLE reports (                              -- 本人からの不具合の報告
+  id         TEXT PRIMARY KEY,
+  lineage_id TEXT NOT NULL REFERENCES lineages(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  closed_at  INTEGER
+) STRICT;
+CREATE TABLE admin_views (                          -- 中身を開く許し（1 件・30 分）
+  id         TEXT PRIMARY KEY,
+  admin_id   TEXT NOT NULL,
+  result_id  TEXT NOT NULL REFERENCES results(id) ON DELETE CASCADE,
+  lineage_id TEXT REFERENCES lineages(id) ON DELETE CASCADE,  -- 不具合の報告の時だけ
+  reason     TEXT NOT NULL CHECK (reason IN ('takedown','report')),
+  ref        TEXT NOT NULL,
+  opened_at  INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  CHECK (reason <> 'report' OR lineage_id IS NOT NULL)
+) STRICT;
+CREATE TABLE admin_audit (                          -- 外部キーは付けない（相手が消えても残す）
+  seq    INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     INTEGER NOT NULL,
+  actor  TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT,
+  reason TEXT,
+  before TEXT,
+  after  TEXT,
+  result TEXT NOT NULL CHECK (result IN ('started','ok','refused','failed'))
+) STRICT;
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON admin_audit
+BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
+CREATE TRIGGER audit_keep_year BEFORE DELETE ON admin_audit
+WHEN OLD.at > unixepoch() - 366 * 86400
+BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
+```
+
+- 退会は `DELETE FROM users` の 1 文で、ログインの方法・セッション・持ち主・依頼・報告が一緒に消える。控え（`deletions`）も同じ `batch()` で書く。
+- 本人の件数は「上限より少なければ 1 足す」の 1 文で数え、答えが空なら断る。上限が 0 の時は文を流す前の条件で断る。依頼の行と同じ `batch()` には条件を受け継げないので、**件数が取れた後に依頼を書き、書けなければ件数を戻す**。
+- `INSERT OR REPLACE` は、消した時の守り（trigger）を通らずに行を置き換える。手元の試しで、**最後の管理者が消えることを確かめた**ので、`admin_no_replace` を足した。コードでも `REPLACE` を使わず、CI で禁止する。
+
+### 5.8 表の変更（migration）
+
+- `apps/accounts/migrations/0001_init.sql` から番号順に置き、D1 の標準の仕組み（`wrangler d1 migrations`）で当てる。当てた記録は D1 の中に残る。一度当てたファイルは直さず、次の番号で直す。
+- **足す → コードを替える → 古いものを消す、を別の PR に分ける。** 表の変更を先に当てるので、前のコードが新しい表でも動くことをテストする。コードを戻しても、表は戻さなくてよい。
+- 練習用と本番用の DB を分ける。プレビューには本番の DB をつながない。
+- 本番に当てる手順（運用者が、承認の後に）: 1. 練習用に当てて試す → 2. 今の時点の印（bookmark）を控える → 3. 本番に当てる → 4. 件数と決まりを確かめる → 5. Worker を配備する。失敗した 1 本は自動で取り消され、前の番号までが残る。
+- **`users` と `lineages` は作り直さない**（欄を足すだけにする）。親の表を捨てると、確認を後回しにする設定でも、子の行まで一緒に消えうる。
+- CI で見ること: 空の DB に全部当たる、1 つ前の版のデータに当たる、当て済みのファイルが変わっていない、`DROP TABLE users`・`DROP TABLE lineages`・`REPLACE` が無い。
+
+### 5.9 バックアップ・復元と、退会の関係
+
+| 控え | 中身 | 期間 | 何のため |
+|---|---|---|---|
+| D1 の Time Travel | DB の全部。自動で、切れない | 30 日 | 誤った変更や消し間違いを戻す |
+| 週 1 回の書き出し（非公開の R2） | セッションと登録コードを除く全部 | **27 日**で消す | DB ごと失った時、ほかへ移る時 |
+| 退会などの控え（`deletions` の写し） | 種類・乱数の ID・時刻だけ | 35 日 | 復元の後に、消した人を戻さない |
+| 操作の記録の写し | §10.6 | 1 年 | 改ざんに気づく |
+
+**退会した人のデータは、いつ本当に消えるか**
+
+1. 退会を押した時: 今の DB から消え、だれの画面からも見えなくなる。
+2. その後 30 日まで: Time Travel と週 1 回の書き出しには残る。**1 人分だけを先に消すことはできない**（Time Travel は切れず、選んで消す口も文書に無い）。この間、運営者は復元すれば戻せてしまうので、退会した人のデータを取り出す目的では使わないと手順書と説明に書く。
+3. 30 日の後: どの控えからも消える。書き出しは期限から実際に消えるまで 24 時間ほどかかることがあるので、27 日にして 30 日に収める。
+4. 例外: 今月の件数（翌月末まで）、退会の控え（乱数の ID だけ、35 日）、操作の記録（1 年）。
+
+**「間違えて退会した」人を戻すことはしない。** 復元は DB 全体にしか効かず、ほかの全員の新しい記録を巻き戻すため。退会の画面に「元に戻せません」と出す理由でもある。
+
+**復元の手順**
+
+1. スイッチ `accounts` を `off` にする（書き込みを止める）。今の時点の印を控える。
+2. まだ写していない `deletions` と操作の記録を R2 に写す。読めない時は、最後の写し（5 分ごと）から後の退会が抜けうる。その時間帯を記録する。
+3. 戻す時点を選び、Time Travel で戻す。
+4. **全員のセッションを消す**（ログアウトした端末が戻るため）。
+5. 控えを当て直す: 退会、1 件の削除、役を外したこと、停止、結果の停止。管理者のパスキーは全部消し、登録し直す。
+6. R2 に無い結果を指す行を探し、「もう一度作れます」の状態にする。今月の件数は、生成の台帳と比べて少なければ足す。
+7. 退会した ID が 0 件であることを確かめてから、`owner` → `on` の順に開く。
+
+公開の前に練習用の DB で 1 回、その後は半年に 1 回練習する。
+
+### 5.10 書き出し
+
+**DB の書き出し**（D-58-21 ★ Worker が自分で書く）
+
+| 案 | 評価 |
+|---|---|
+| ★ a. アカウントの Worker が、全部の表を 1 回の `batch()` で読み、JSON Lines で R2 に書く | 新しい鍵が要らない。セッションを除ける。1 回の答えは 50 MB までなので、増えたら分ける |
+| b. D1 の書き出し API を定期に呼ぶ | 標準の SQL の形。ただし DB を**編集できる**鍵を置くことになり、書き出しの間はほかの要求が止まる |
+
+- 書き出しには、表の版・行の数・sha256 を付ける。月 1 回、空の SQLite に読み込んで数が合うかを自動で見る（答えは数だけ）。
+- 置き場は専用の非公開バケット。画面からは取れない。運用者の端末に落としたものは、使った後に消す。
+- ほかの DB へ移る時は、`wrangler d1 export` で SQL を 1 回取る。受付を止めてから行う。表は素直な形なので Postgres にも移せるが、trigger と一部の関数は書き直しになる。
+
+**本人の書き出し**: アカウントの画面に［自分のデータを書き出す］を置く。表示名・ログインの方法・依頼・家系図の一覧と中身を 1 つのファイルにする。開示の求めの大半にもこれで答えられる見込み（§6.4 で確認）。出典とライセンスもファイルに入れる（§8.6）。退会の確認の画面にも同じボタンを出す。
 
 ## 6. 個人情報
 
@@ -340,7 +586,7 @@
 - アカウントの削除: 直前にもう一度 Google で確かめ、利用者・セッション・持ち主・依頼を 1 回のまとまりで消す。作成中の依頼は、できても誰にも結びつかない。
 - 結果のファイル: 持ち主が 0 人になって 30 日で R2 から消す（使い回しのため）。テーマ名に個人の情報があるという申し出なら、すぐ消す。
 - 長く使われないアカウント: 24 か月ログインが無ければ消す。メールで予告できないので、ログイン画面と説明に書く。
-- **D1 には過去 30 日に戻せる記録（Time Travel）が常にあり、切れない。** 消した行も最長 30 日は復元できる。説明に「復元用の記録から消えるまで最長 30 日」と書く。復元したときは、その間の削除をやり直す必要があるので、削除した ID のハッシュだけを R2 に 35 日置き、復元の手順で当て直す。
+- **消した行も、最長 30 日は復元用の記録に残る。** D1 の Time Travel は常に動き、切れない。説明に「復元用の記録から消えるまで最長 30 日」と書く。復元した時に消した人を戻さない手順は §5.9。
 
 ### 6.3 ログ
 
@@ -532,7 +778,7 @@
 
 **最後の 1 人を失わない守り**
 
-- 「有効な管理者が 0 人になる変更」を、命令の条件と D1 の表の決まり（trigger）の両方で断る。対象は、役を外す・停止する・消すの 3 つ。最初の 1 人を足す前は、この決まりに当たらない。
+- 「有効な管理者が 0 人になる変更」を、命令の条件と D1 の表の決まり（trigger）の両方で断る。停止中の管理者と、管理者のままの削除は、表の決まりでそもそも作れない（§5.7）。最初の 1 人を足す前は、この決まりに当たらない。
 - 交代は「先に 1 人足す、その後に外す」の順だけ。管理者は画面から停止も削除もできない。
 - オーナーが Google のアカウントかパスキーを失ったときは、Cloudflare の権限を持つ人が画面の外から新しい番号に役を付けるか、登録コードを出し直す。**入口の最後の鍵は Cloudflare のアカウント**なので、その 2 段階認証と復旧コードが大事になる。
 - 最後の管理者が乗っ取られたときは、役を外す代わりに、スイッチ `admin` を `off` にして管理画面を全部閉じ、セッションを消す。一般の利用者には影響しない。
@@ -599,7 +845,7 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 - 残すもの: 日時、管理者の番号、操作、相手のアカウント番号か結果の番号、理由、前と後の値、成否。テーマ名・表示名・IP は入れない。管理画面に入ったこと、確かめの失敗、役の変更も残す。
 - **記録できなければ、操作もしない。** D1 の中で終わる操作は、記録と同じ 1 回のまとまりで書く。ほかの Worker に頼む操作は「始めた」を先に書き、後で結果を足す。
 - 画面にも API にも、直す・消す口を作らない。D1 の決まり（trigger）で、更新と、1 年に満たない行の削除を断る。
-- D1 を直接触れる人は、それでも消せる。毎日 1 回 R2 へ写しを置き、気づけるようにする。完全には防げない。
+- D1 を直接触れる人は、それでも消せる。毎日 1 回 R2 へ写しを置き、バケットの鍵（bucket lock）で 1 年は消せないようにする。ただし Cloudflare の管理者は、その鍵も外せる。完全には防げない。
 
 ### 10.7 今の運用者トークンの操作をどうするか
 
@@ -623,13 +869,13 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 
 | PR | 中身 | 先に要るもの | 戻し方 | 大きさ |
 |---|---|---|---|---|
-| 1 | アカウントの Worker の骨組み、D1 の表、スイッチ、配備の手順。公開の URL なし | D1・R2 の作成の承認 | Worker を消す。ほかに影響なし | 中 |
+| 1 | アカウントの Worker の骨組み、D1 の表と migration（§5.7・§5.8）、スイッチ、配備の手順。公開の URL なし | D1・R2 の作成の承認 | Worker を消す。ほかに影響なし | 中 |
 | 2 | Pages Function の入口と `_routes.json`。`off` では「使えません」だけ | 1 | revert。静的なサイトは独立 | 小 |
 | 3 | Google のログイン、セッション、ログアウト、アカウントの削除 | 2、オーナーの手順 1・2 | `off` | 中 |
 | 4 | 持ち主の確かめつきの読み取り、一覧、1 件の削除。見本の写しで試す | 3 | `off` | 中 |
 | 5 | 非公開の生成: 土台の固定、非公開の R2 への保存、テーマ名の跡の始末。Publisher と GitHub の手は渡さない | 4、#1187 の 1・2 | 生成の入口を閉じる | 大 |
 | 6 | 画面: ログイン、依頼、待つ、一覧、閲覧、削除 | 3・4 | revert | 大 |
-| 7 | 件数・来月への順番・使い回し・掃除 | 5 | 上限を 0 にする | 中 |
+| 7 | 件数・来月への順番・使い回し・掃除、DB の週 1 回の書き出しと退会の控え | 5 | 上限を 0 にする | 中 |
 | 8 | 拡張の非公開版 | 5、#1184 の 2 | 初版のまま見せる | 中 |
 | 9 | **管理画面**（§10）: パスキー、短いセッション、6 つの画面、操作の記録、例外の閲覧、役を付ける命令。別のスイッチ `admin`（初めは `off`） | 3・4・7 | `admin` を `off`。利用者の画面は動き続ける | 大 |
 | 10 | 説明文、削除依頼の道具、復元と漏えいの手順書、見張り | 3〜9 | revert | 中 |
@@ -670,7 +916,9 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 | 管理者が中身をのぞく | 例外の許しと記録、本人への知らせ | 許しなし・別の 1 件・30 分後を断る。一覧の答えにテーマ名と表示名が無い |
 | 記録を残さずに操作する | 記録と同じまとまり | 記録の書き込みを失敗させ、操作も起きない |
 | 利用者の入力で管理画面が壊される | 番号と符号だけを文字として描く | 表示名・理由に HTML を入れた e2e |
-| 復元で、消した人が戻る | 削除の当て直し | 試験用の D1 で練習 |
+| 復元で、消した人が戻る | 控えの当て直しと全員のログアウト（§5.9） | 練習用の D1 で、退会・ログアウト・役を外した後に戻し、1 つも戻らない |
+| 表の変更で行が消える | 親の表を作り直さない、印を控える | 前の版のデータに当て、行の数が変わらない |
+| 書き出しから漏れる | 非公開のバケット、27 日、セッションを除く | 書き出しにセッションと登録コードが無い。期限を過ぎたものが無い |
 | Google が使えない | 見本は独立。セッションがある人は見られる | Google の答えを止めた e2e |
 
 ## 12. オーナーだけができること
@@ -683,7 +931,7 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 | 1 | PR 3 の前 | Google のプロジェクトを作る（練習用と本番用の 2 つ）。種類は **External**。**Personal は選ばない**（自分しか入れず、後で変えられない） | [概要](https://console.cloud.google.com/auth/overview) → [Branding](https://console.cloud.google.com/auth/branding)・[Audience](https://console.cloud.google.com/auth/audience) |
 | 2 | 同じ | 「Create client」→「Web application」。戻り先は `https://paperpilot.pages.dev/api/account/callback`。**秘密の値は作った時しか見られない** | [Clients](https://console.cloud.google.com/auth/clients) |
 | 3 | 同じ | 秘密 3 つ（クライアントの ID・秘密・ハッシュの鍵）を Worker に登録し、ハッシュの鍵をパスワード管理に控える | [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → アカウントの Worker → Settings → Variables and Secrets |
-| 4 | PR 1 の前 | D1 と R2 を 1 つずつ作ることを承認する（作業はこちらでできる見込み。追加の料金なし） | — |
+| 4 | PR 1 の前 | D1 と R2 を 1 つずつ作ることを承認する（作業はこちらでできる見込み。追加の料金なし）。練習用の D1 をもう 1 つと、書き出し用の R2 も含む | — |
 | 5 | `invite` の前 | 独自ドメインを使うか決める。使うなら DNS を 2 件足す | [DNS](https://dash.cloudflare.com/?to=/:account/:zone/dns/records)、手順は #490 |
 | 6 | `on` の前 | 氏名・住所の示し方と §6.4 を、専門家か[個人情報保護委員会](https://www.ppc.go.jp/)の相談窓口に確かめる。説明文を承認する | — |
 | 7 | `on` の前 | メールの窓口を用意する（独自ドメインなら転送で作れる） | Cloudflare → Email Service |
@@ -697,7 +945,7 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 |---|---|---|---|
 | **D-58-1** | 今後作る家系図をだれが見られるか | 作った本人だけ。アカウントに残し、全体には公開しない | **決定済み**（オーナー、2027-01-02） |
 | **D-58-2** | 公開中の 22 テーマ | 見本として公開のまま | **決定済み**（同上） |
-| D-58-3 | ログインの方法 | ★ a. Google だけで始める / b. Google とメールの確認コード / c. Google と GitHub / d. パスキー / e. 外部サービス | a。預かる情報と費用が最少。b は独自ドメインとメールの窓口の後に足せる（§4.1） |
+| D-58-3 | ログインの方法 | ★ a. Google だけで始める / b. Google とメールの確認コード / c. Google と GitHub / d. パスキー | a。預かる情報と費用が最少。b は独自ドメインとメールの窓口の後に足せる（§4.1） |
 | D-58-4 | 同じ origin にする方法 | ★ a. Pages Function / b. 独自ドメインを先に / c. 今の API に cross-site の cookie | a。ドメインを待たない。c は使わない |
 | D-58-5 | アカウントのコードの置き場所 | ★ a. 公開の URL が無い別の Worker / b. 今の Worker に足す | a。個人の表に触れるコードを小さくする |
 | D-58-6 | メールアドレスを保存するか | ★ a. しない / b. 通知のために同意をもらって保存 | a。できあがりの通知と個別の連絡はできない |
@@ -714,6 +962,9 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 | D-58-17 | 管理者の役の付け外し | ★ a. 画面の外の命令だけ / b. 管理者が画面から付ける | a。画面が乗っ取られても管理者を増やせない |
 | D-58-18 | 管理者の確かめ直し | a. Google でもう一度 / ★ b. Google ＋ パスキー | b |
 | **D-58-19** | アカウントの種類 | 一般の利用者と管理者の 2 つ | **決定済み**（オーナー、2027-01-02） |
+| **D-58-20** | データベース | **Cloudflare D1**（Neon・Supabase と比べた） | **決定済み**（オーナー、2027-01-02）。今の $5 に込みで、30 日戻せて、個人の情報を持つ会社が増えない（§5.7） |
+| D-58-21 | DB の書き出し | ★ a. Worker が週 1 回 R2 に書き、27 日で消す / b. D1 の書き出し API / c. Time Travel だけに頼る | a。編集できる鍵を増やさず、30 日の約束も守れる |
+| **D-58-22** | ログインの作り方 | 外部の会社の確認を使い、自分たちの側で作る。パスワードは持たない | **決定済み**（オーナー、2027-01-02）。どの会社から始めるかは D-58-3 |
 
 迷ったら、D-58-14 のほかは全部 ★ で。
 
@@ -725,7 +976,7 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 - 今の検査が、土台を image の commit にしても何も変えずに通るか。
 - Cloudflare の契約で、保存した個人データを「取り扱わないこととなっている」と言えるか。
 - リポジトリを非公開にした後、今の削除依頼の窓口が外からどう見えるか。
-- Cloudflare のメール送信の 1 日の上限と、送信の記録が残る期間。D1 の trigger が §10.2・§10.6 の形で動くか（試験用の D1 で確かめる）。
+- Cloudflare のメール送信の 1 日の上限と、送信の記録が残る期間。D1 の trigger が §10.2・§10.6 の形で動くか（手元の SQLite では動いた。練習用の D1 で確かめる）。
 - `/my/lineage/` などの新しい画面を足した時の、今の静的な書き出しへの影響。
 - 利用者の数と、同じテーマが頼まれる割合。使い回しの効き目は見積もれない。
 
@@ -738,9 +989,10 @@ PC では左に一覧・右に中身。スマホでは上の選択欄で切り�
 - パスキー: [Web Authentication API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
 - 外部: [Clerk の料金](https://clerk.com/pricing)、[Cloudflare Zero Trust の料金](https://www.cloudflare.com/plans/zero-trust-services/)、[Access の公開アプリ](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)
 
-**Cloudflare**
+**Cloudflare と、比べた DB**
+- 比べた DB: [Neon の料金](https://neon.com/pricing)、[Supabase の料金](https://supabase.com/pricing)
 - 料金: [Workers](https://developers.cloudflare.com/workers/platform/pricing/)、[D1](https://developers.cloudflare.com/d1/platform/pricing/)、[KV](https://developers.cloudflare.com/kv/platform/pricing/)、[R2](https://developers.cloudflare.com/r2/pricing/)、[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)
-- 動き: [D1 の Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)、[D1 の読み取りの写し](https://developers.cloudflare.com/d1/best-practices/read-replication/)、[R2 の一貫性](https://developers.cloudflare.com/r2/reference/consistency/)、[Pages Functions の binding](https://developers.cloudflare.com/pages/functions/bindings/)・[経路](https://developers.cloudflare.com/pages/functions/routing/)、[Worker の route](https://developers.cloudflare.com/workers/configuration/routing/routes/)、[Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)、[Workflows の上限](https://developers.cloudflare.com/workflows/reference/limits/)
+- 動き: [D1 の Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)、[D1 の migration](https://developers.cloudflare.com/d1/reference/migrations/)・[書き出し](https://developers.cloudflare.com/d1/best-practices/import-export-data/)・[外部キー](https://developers.cloudflare.com/d1/sql-api/foreign-keys/)・[上限](https://developers.cloudflare.com/d1/platform/limits/)・[batch](https://developers.cloudflare.com/d1/worker-api/d1-database/)、R2 の[期限](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)・[鍵](https://developers.cloudflare.com/r2/buckets/bucket-locks/)、[D1 の読み取りの写し](https://developers.cloudflare.com/d1/best-practices/read-replication/)、[R2 の一貫性](https://developers.cloudflare.com/r2/reference/consistency/)、[Pages Functions の binding](https://developers.cloudflare.com/pages/functions/bindings/)・[経路](https://developers.cloudflare.com/pages/functions/routing/)、[Worker の route](https://developers.cloudflare.com/workers/configuration/routing/routes/)、[Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)、[Workflows の上限](https://developers.cloudflare.com/workflows/reference/limits/)
 
 **安全**
 - [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)、[第三者 cookie](https://developer.mozilla.org/en-US/docs/Web/Privacy/Guides/Third-party_cookies)、OWASP の [CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)・[セッション](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
