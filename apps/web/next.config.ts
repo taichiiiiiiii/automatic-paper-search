@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
+/**
+ * Account screens (design 58 PR 6, #1196) run on sample data and are not part
+ * of the published site: their route files end in `.account.tsx`, which Next
+ * only sees when this flag is set. No workflow sets it.
+ */
+const accountScreens = process.env.PAPERPILOT_ACCOUNT_SCREENS === "1";
+
 const nextConfig: NextConfig = {
+  ...(accountScreens ? { pageExtensions: ["account.tsx", "tsx", "ts", "jsx", "js"] } : {}),
   output: "export",
   trailingSlash: true,
   images: {
