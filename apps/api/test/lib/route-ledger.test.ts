@@ -1045,7 +1045,7 @@ describe("the counters outside the rows", () => {
     let n = 0;
     const run = async (to: RowState, reason?: string) => {
       n += 1;
-      if (n % 10 === 1 && n > 1) pass(DAY * (n % 100 === 1 ? 31 : 1));
+      if (n % 10 === 1 && n > 1) pass(DAY * 31); // ten a month
       await w.walk("building", n);
       await w.move("building", to, reason ? { reason } : {}, n);
       if (to === "github:pending") await w.move(to, "github:sent", {}, n);
