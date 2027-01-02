@@ -6,12 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll } from "vitest";
 import type { Db, Row, Statement, Value } from "../../src/db.js";
+import { confirmPractice, ON_PRACTICE, practiceConfig } from "./practice.js";
 
 /**
  * Databases for the tests. Default: node:sqlite in memory, behind the same
  * interface as D1. With ACCOUNTS_TEST_DB=d1: the D1 of workerd on this
  * machine, through the wrangler that apps/api already has. Neither is
- * Cloudflare's own D1.
+ * Cloudflare's own D1. With ACCOUNTS_TEST_DB=practice, never in CI: the real
+ * practice database, emptied before every test (see practice.ts).
  */
 export const ON_D1 = process.env.ACCOUNTS_TEST_DB === "d1";
 
@@ -85,22 +87,27 @@ let used = 0;
 
 /** Call once per test file that needs a database. */
 export function useDatabases(): void {
-  if (!ON_D1) return;
+  if (!ON_D1 && !ON_PRACTICE) return;
   const dir = mkdtempSync(join(tmpdir(), "accounts-d1-"));
   beforeAll(async () => {
     const config = join(dir, "wrangler.json");
     writeFileSync(
       config,
-      JSON.stringify({
-        name: "accounts-test",
-        compatibility_date: "2026-04-21",
-        d1_databases: Array.from({ length: D1_COUNT }, (_, i) => ({
-          binding: `DB${i}`,
-          database_name: `db${i}`,
-          database_id: `db${i}`,
-        })),
-      }),
+      JSON.stringify(
+        ON_PRACTICE
+          ? practiceConfig()
+          : {
+              name: "accounts-test",
+              compatibility_date: "2026-04-21",
+              d1_databases: Array.from({ length: D1_COUNT }, (_, i) => ({
+                binding: `DB${i}`,
+                database_name: `db${i}`,
+                database_id: `db${i}`,
+              })),
+            },
+      ),
     );
+    if (ON_PRACTICE) confirmPractice(dir);
     const { getPlatformProxy } = apiRequire("wrangler") as {
       getPlatformProxy(options: object): Promise<NonNullable<typeof d1>>;
     };
@@ -114,10 +121,36 @@ export function useDatabases(): void {
 
 /** An empty database with the migrations up to `last` applied. */
 export async function freshDb(last: string = MIGRATIONS.at(-1) as string): Promise<Db> {
-  const db = ON_D1 ? d1?.env[`DB${used++}`] : memoryDb();
+  const db = ON_PRACTICE ? d1?.env.DB : ON_D1 ? d1?.env[`DB${used++}`] : memoryDb();
   if (!db) throw new Error("no database: useDatabases(), or raise D1_COUNT");
+  if (ON_PRACTICE) await dropEverything(db);
   for (const name of MIGRATIONS.filter((m) => m <= last)) await migrate(db, name);
   return db;
+}
+
+/** Children before parents: dropping a parent first would cascade or be refused. */
+export async function dropEverything(db: Db): Promise<void> {
+  // On D1 these outlive the request that set them (constraints.test.ts).
+  for (const name of ["recursive_triggers", "ignore_check_constraints"]) {
+    await sql(db, `PRAGMA ${name} = OFF`);
+  }
+  const links = await sql<{ name: string; parent: string | null }>(
+    db,
+    `SELECT t.name, f."table" AS parent FROM sqlite_master t
+       LEFT JOIN pragma_foreign_key_list(t.name) f
+     WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%' AND t.name NOT LIKE '_cf_%'`,
+  );
+  const left = new Set(links.map((l) => l.name));
+  const order: string[] = [];
+  while (left.size > 0) {
+    const free = [...left].filter(
+      (t) => !links.some((l) => l.parent === t && l.name !== t && left.has(l.name)),
+    );
+    if (free.length === 0) throw new Error("tables refer to each other in a circle");
+    for (const t of free) left.delete(t);
+    order.push(...free);
+  }
+  if (order.length > 0) await db.batch(order.map((t) => db.prepare(`DROP TABLE "${t}"`)));
 }
 
 export async function migrate(db: Db, name: string): Promise<void> {

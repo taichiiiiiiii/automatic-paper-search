@@ -12,7 +12,7 @@ useDatabases();
  */
 const MODES = ["OFF", "ON"] as const;
 
-/** One transaction with the setting, as D1 has no lasting connection. */
+/** One transaction with the setting. It stays on afterwards, on D1 too. */
 const run = (db: Db, mode: string, text: string) =>
   db.batch([db.prepare(`PRAGMA recursive_triggers = ${mode}`), db.prepare(text)]);
 

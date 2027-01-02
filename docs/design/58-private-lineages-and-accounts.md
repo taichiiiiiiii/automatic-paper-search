@@ -388,7 +388,7 @@ Google の番号をハッシュにする鍵は、なくすことより**違う�
 
 ログインは、外部の会社（Google）の確認を使って自分たちの側で作る。**パスワードの欄は、どの表にも無い。**
 
-**最初の表**（PR 1）。この SQL は手元の SQLite 3.53 で通し、下の守りが効くことと、レビューで見つかった穴が塞がったことを確かめた。**D1 の上ではまだ試していない。**
+**最初の表**（PR 1）。この SQL は手元の SQLite 3.53 で通し、下の守りが効くことと、レビューで見つかった穴が塞がったことを確かめた。2027-01-02 に、練習用の本物の D1 でも同じテストを通した（§5.8 の「本物の D1 で確かめたこと」）。
 
 ```sql
 -- 時刻は全部 UTC の秒。ID は 128 bit の乱数（文字）
@@ -400,7 +400,7 @@ CREATE TABLE users (
   notice_version   INTEGER NOT NULL,                -- 同意した説明文の版
   created_at       INTEGER NOT NULL,
   last_login_month TEXT NOT NULL                    -- '2027-02'
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、最後の管理者を消されないように
 
 CREATE TABLE hash_keys (                            -- 鍵そのものは置かない
   key_version INTEGER PRIMARY KEY,
@@ -490,7 +490,7 @@ CREATE TABLE lineages (                             -- 持ち主と結果を結�
   title      TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   UNIQUE (user_id, result_id)
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、他人の行を消されないように
 CREATE INDEX lineages_result ON lineages(result_id);
 
 CREATE TABLE requests (
@@ -506,7 +506,7 @@ CREATE TABLE requests (
   updated_at INTEGER NOT NULL,
   CHECK (lineage_id <> id),                         -- 件数の記録から家系図をたどれないように
   CHECK (build_id IS NULL OR instr(build_id, substr(id, 9)) = 0)  -- 生成の番号からも。9 文字目から = private- の後
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- lineages と同じ
 CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
 CREATE INDEX requests_build ON requests(build_id);
 CREATE INDEX requests_queue ON requests(state, created_at);
@@ -532,7 +532,7 @@ CREATE TABLE blocks (                               -- 停止と 1 人の上限�
   month_limit  INTEGER CHECK (month_limit >= 0),    -- NULL = 全体の既定。天井はコード
   updated_at   INTEGER NOT NULL,
   PRIMARY KEY (provider, subject_hash)
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、停止を消されないように
 
 CREATE TABLE settings (
   only_row           INTEGER PRIMARY KEY CHECK (only_row = 1),
@@ -621,8 +621,6 @@ WHEN EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND (id = NEW.id OR accoun
 BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
 CREATE TRIGGER user_ids_fixed BEFORE UPDATE OF id, account_no ON users
 WHEN NEW.id <> OLD.id OR NEW.account_no <> OLD.account_no
-BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
-CREATE TRIGGER user_rowid_fixed BEFORE UPDATE ON users WHEN NEW.rowid <> OLD.rowid
 BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
 -- ログインの方法を、別のアカウントへ付け替えない
 CREATE TRIGGER identity_owner_fixed BEFORE UPDATE OF user_id ON identities WHEN NEW.user_id <> OLD.user_id
@@ -732,7 +730,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 - **持ち主のいない結果の掃除**: 1 時間ごと。`results` と持ち主の行は、同じ `batch()` で書く。掃除は、`unowned_since` から 12 時間たった結果だけを消す（24 時間以内の約束は守れる）。先に D1 で、持ち主がいない事を条件に `results` の行を消し、消えた時だけ R2 のファイルを消す。間で落ちた分は、D1 に行が無い R2 のファイルを 1 日 1 回探して消す（作成中の番号と、できて 2 時間以内の物は除く）。
 - 結果は書き換えず、版（途中・初版・拡張）ごとに 1 行にする。次の版が合格したら、持ち主の行の指す先を 1 回のまとまりで替え、前の版は掃除の対象になる。拡張は、前の版を指す全部の持ち主の行を替える。本人の作り直しは、その人の行だけを替える。
 - `REPLACE` は、消した時の守り（trigger）を通らずに行を置き換える。手元の試しで、`INSERT OR REPLACE` と `UPDATE OR REPLACE` で**最後の管理者が消え、操作の記録も書き換わることを確かめた**ので、断る決まりを足した。コードでも `REPLACE` を使わず、CI で禁止する。
-- **ログインの方法も、`REPLACE` で別のアカウントへ移せた**（#1188）。`REPLACE` が消す行では、`recursive_triggers` が切れていると（SQLite の既定）DELETE の trigger が動かない。だから、行が消える前に必ず動く `BEFORE INSERT` と `BEFORE UPDATE` で断る。入れる形（`INSERT OR REPLACE`・`ON CONFLICT DO UPDATE`）と、自分の行のハッシュを他人の値に書き換える形（`UPDATE OR REPLACE`）の両方を塞いだ。行の番号（rowid）を指して他人の行を消す形は、`identities` を `WITHOUT ROWID` にして無くした。
+- **ログインの方法も、`REPLACE` で別のアカウントへ移せた**（#1188）。`REPLACE` が消す行では、`recursive_triggers` が切れていると（SQLite の既定）DELETE の trigger が動かない。だから、行が消える前に必ず動く `BEFORE INSERT` と `BEFORE UPDATE` で断る。入れる形（`INSERT OR REPLACE`・`ON CONFLICT DO UPDATE`）と、自分の行のハッシュを他人の値に書き換える形（`UPDATE OR REPLACE`）の両方を塞いだ。行の番号（rowid）を指して他人の行を消す形は、`identities` を `WITHOUT ROWID` にして無くした。同じ形で、他人の家系図と依頼、停止の記録、**最後の管理者**も消せた（#1205 で確かめた。番号が違うので trigger は気づかない）。`lineages`・`requests`・`blocks`・`users` も `WITHOUT ROWID` にした。
 - 上限の**天井は表に書かない**（0 以上かだけを見る）。`users` などを作り直さずに天井を変えられるようにするため。天井はコードが見る。
 
 **手元で確かめたこと**（メモリ上の SQLite 3.53.1）
@@ -762,6 +760,27 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 
 **#1200 の直し（未配備）**: まだどの D1 にも当てていないので、3 本目を足さずに 0001 を直した。`requests.lineage_id`（一意、`id` と同じ値を断る）、`identities` の `WITHOUT ROWID`、ログインの方法を取らせない trigger 2 つ。レビューの後に、依頼の番号を含む `build_id` を断る決まり、`lineages` の持ち主と番号を変えさせない trigger 2 つ、開いている依頼の横に家系図を足させない trigger、`block_keep` の時刻を日に丸めることを足した。0002 は変えていない。
 
+**#1205 の直しと、本物の D1 で確かめたこと（2027-01-02、練習用だけ。本番用はまだ無い）**
+
+- 0001 を直した: `lineages`・`requests`・`blocks`・`users` を `WITHOUT ROWID` にし、要らなくなった trigger `user_rowid_fixed` を外した。`users` と `lineages` は後から作り直さない決まりなので、当てる前の今しか直せない。**0001 と 0002 は練習用の D1 に当てた。この後は直さず、次の番号で直す。**
+- 手元の全部のテストと、表の決まりを 1 つずつ破る表（`CHECK` 22・一意 5・主キー 20・外部キー 15・型）を、本物の D1 でも通した。やり方と実測の数は `docs/migration/p5-runbook.md` の「運用: アカウントの練習用の D1」。
+
+| 見たこと | 本物の D1 |
+|---|---|
+| 移行を 2 回当てる | 1 回目で 2 本。2 回目は「当てるものは無い」で、表の形も同じ |
+| 最後の文が失敗する `batch()`・SQL のファイル・移行 | 前の文も全部取り消される |
+| 同じ人の同時の 2 依頼を 10 回、同時の 20 依頼 | 毎回 1 件だけ通る |
+| 外部キー・連鎖の削除・`RETURNING`・`unixepoch()` | 手元と同じ。外部キーは切れない |
+| `recursive_triggers` の初めの値 | 切（0） |
+
+**手元と違うこと・気をつけること**
+
+- **`PRAGMA` は、その要求が終わっても残り、ほかの全員の要求に効く。** `PRAGMA ignore_check_constraints = ON` を 1 回流すと、全部の `CHECK` が効かなくなった。手元の D1 でも同じ。コードと移行に `PRAGMA` を書かないことをテストで見る。人が手で流した後は、0 に戻っているかを見る。
+- `PRAGMA defer_foreign_keys` を使った `batch()` が外部キーを破ると、データは戻るが、DB の実体も作り直される（ほかの処理中の要求も失敗しうる【推定】）。使わない。
+- メモリ上の SQLite（`node:sqlite`）だけの違い: `foreign_keys` を切れる、`sqlite_version()`・一時の表・`VACUUM` が使える。手元の D1（workerd）は、調べた範囲では本物と同じ答えだった。
+- **時刻を渡す復元は、ずれる。** 詳しくは §5.9。
+- 読む行の数は、`finishBuild` が家系図の総数だけ増える（1,000 件で約 1,500 行）。掃除も総数だけ読む。込みの 250 億行に対して小さいので、今は直さない。
+
 ### 5.9 バックアップ・復元と、退会の関係
 
 | 控え | 中身 | 期間 | 何のため |
@@ -789,7 +808,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 
 1. スイッチ `accounts` と `admin` を `off` にする（書き込みを止める）。今の時点の印を控える。
 2. 今の DB から、まだ写していない `deletions`・操作の記録・今月と前月の `charges`・`blocks` を、非公開の R2 に写す。読めない時は、最後の写し（`deletions` は 5 分ごと）から後の退会が抜けうる。その時間帯を記録する。
-3. 戻す時点を選び、Time Travel で戻す。
+3. 戻す時点を選び、Time Travel で戻す。**控えた印（bookmark）で戻す。** 時刻で戻すと、その時刻より 2 分以上前の、ほかの状態に戻ることがあった（#1205）。印が無くて時刻を使う時は、戻した後に表と行を見て、違えば `previous_bookmark` で元に戻して選び直す。
 4. **全員のセッションと確かめの途中を消す**（ログアウトした端末が戻るため）。管理者のパスキーも全部消す。
 5. **先に、今の管理者に役を付ける。** 戻した DB に今の管理者のアカウントが無いことがある。その時は、先に画面の外の命令でアカウントを作り直す。その後で、控えを古い順に当て直す: 退会、1 件の削除、役を外したこと、停止と**解除**、結果の停止と再開、論文の止め。1 件の削除は、`lineages.id` と `requests.lineage_id` の両方に当てる（戻した時点では、まだ依頼だったことがあるため）。逆にすると、戻した DB に古い管理者しかいない時、「最後の 1 人は外せない」の決まりで止まる。
 6. `charges` は写しを正として戻す。写しが取れなかった時、だれの件数かは台帳からは分からないので、1 人の件数は少なく数えることがある。**全体の件数と費用は DO にあるので、そちらの上限は緩まない。** 件数を戻した後、`held` の件数を持たない、開いたままの依頼を消す。戻した時点の後に取り消した依頼などで、残すと、その人は「作成中」のまま次を頼めず、取り消しで全体の件数を 2 回戻しうる。消した後、同じ条件の行が 0 件であることを確かめる。
@@ -802,7 +821,7 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 7. R2 に無い結果を指す行を探し、「もう一度作れます」の状態にする。
 8. 退会した ID が 0 件、停止が写しと同じ、管理者が今の人だけであることを確かめる。パスキーを登録し直し、`owner` → 前の段 の順に開く。`admin` は最後。
 
-`invite` の前に練習用の DB で 1 回、その後は半年に 1 回練習する。
+`invite` の前に練習用の DB で 1 回、その後は半年に 1 回練習する。2027-01-02 に、見本の 5 人で 3・4（パスキーは空）・5 を 1 回通した: 戻した後の当て直しで、退会・1 件の削除・役・停止・解除が、戻す前と同じになった。先に前の管理者の役を外すと `last_admin` で止まることも見た。1・2・6〜8 の、スイッチ・R2 の写し・件数の部分はまだ練習していない。
 
 ### 5.10 書き出し
 
@@ -1433,7 +1452,7 @@ PR 1〜3 などアカウントの分は、`accounts` が `off` の間は本番�
 
 ## 14. 確かめていないこと
 
-- 秒数の見込みは、1 日・10 テーマの初版 18 件と、GitHub での拡張 4 件の記録から計算した。費用は #1187 の模型から出した。途中の版と拡張の改良の後の秒数・メモリは、速さの計画の訂正（2027-01-02）を受けて再計算が要る。非公開の道・拡張のメモリ・D1 の応答は測っていない。
+- 秒数の見込みは、1 日・10 テーマの初版 18 件と、GitHub での拡張 4 件の記録から計算した。費用は #1187 の模型から出した。途中の版と拡張の改良の後の秒数・メモリは、速さの計画の訂正（2027-01-02）を受けて再計算が要る。非公開の道・拡張のメモリ・Worker から見た D1 の応答は測っていない（手元からの応答は #1205 で測った）。
 - Google: `openid` だけで通るか。Google の方針は、自分が所有し確認済みのドメインの home page を求める。`owner` の試験だけ pages.dev で行い、`invite` の前に独自ドメインへ移る。
 - 配備ごとの古い Pages の URL に、本番の binding が残るか。残る前提で、Host の確かめで断る。
 - 正規の題名を生成に渡した時、今と同じ結果になるか。
@@ -1442,7 +1461,7 @@ PR 1〜3 などアカウントの分は、`accounts` が `off` の間は本番�
 - 今の検査が、土台を image の commit にしても何も変えずに通るか。
 - Cloudflare の契約で、保存した個人データを「取り扱わないこととなっている」と言えるか。
 - リポジトリを非公開にした後、今の削除依頼の窓口が外からどう見えるか。
-- Cloudflare のメール送信の 1 日の上限と、送信の記録が残る期間。D1 の trigger が §10.2・§10.6 の形で動くか（手元の SQLite では動いた。練習用の D1 で確かめる）。
+- Cloudflare のメール送信の 1 日の上限と、送信の記録が残る期間。（D1 の trigger が §10.2・§10.6 の形で動くことは、#1205 で練習用の D1 で確かめた。）
 - `/my/lineage/` などの新しい画面を足した時の、今の静的な書き出しへの影響。
 - Cloudflare の請求の締め日。暦の月と違うと、1 回の請求に 2 か月分の超過が混ざりうる。取り置きの最悪の額（約 $0.39）も、拡張の時間の上限が決まったら計算し直す。
 - 利用者の数と、同じテーマが頼まれる割合。使い回しの効き目は見積もれない。持ち主のいない結果をすぐ消すので、使い回せるのは今だれかが持つ物だけになる。
