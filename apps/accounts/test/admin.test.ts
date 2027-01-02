@@ -234,7 +234,7 @@ describe("the administrator role", () => {
     expect(await isAdmin(db, a.id)).toBe(true);
   });
 
-  it("row numbers and the owner of a sign-in method are fixed too", async () => {
+  it("there is no row number to move to, and the owner of a sign-in method is fixed", async () => {
     const world = await newWorld();
     const { db } = world;
     const a = await joinAdmin(world, "sub-a");
@@ -245,7 +245,7 @@ describe("the administrator role", () => {
         `UPDATE OR REPLACE users SET rowid = (SELECT rowid FROM users WHERE id = '${a.id}')
          WHERE id = '${u.id}'`,
       ),
-    ).rejects.toThrow(/user_ids_are_fixed/);
+    ).rejects.toThrow(/no such column: rowid/);
     await expect(
       sql(db, `UPDATE identities SET user_id = '${u.id}' WHERE user_id = '${a.id}'`),
     ).rejects.toThrow(/identity_owner_is_fixed/);

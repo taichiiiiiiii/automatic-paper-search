@@ -8,7 +8,7 @@ CREATE TABLE users (
   notice_version   INTEGER NOT NULL,                -- 同意した説明文の版
   created_at       INTEGER NOT NULL,
   last_login_month TEXT NOT NULL                    -- '2027-02'
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、最後の管理者を消されないように
 
 CREATE TABLE hash_keys (                            -- 鍵そのものは置かない
   key_version INTEGER PRIMARY KEY,
@@ -98,7 +98,7 @@ CREATE TABLE lineages (                             -- 持ち主と結果を結�
   title      TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   UNIQUE (user_id, result_id)
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、他人の行を消されないように
 CREATE INDEX lineages_result ON lineages(result_id);
 
 CREATE TABLE requests (
@@ -114,7 +114,7 @@ CREATE TABLE requests (
   updated_at INTEGER NOT NULL,
   CHECK (lineage_id <> id),                         -- 件数の記録から家系図をたどれないように
   CHECK (build_id IS NULL OR instr(build_id, substr(id, 9)) = 0)  -- 生成の番号からも。9 文字目から = private- の後
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- lineages と同じ
 CREATE UNIQUE INDEX requests_one_open ON requests(user_id) WHERE state IN ('waiting','building');
 CREATE INDEX requests_build ON requests(build_id);
 CREATE INDEX requests_queue ON requests(state, created_at);
@@ -140,7 +140,7 @@ CREATE TABLE blocks (                               -- 停止と 1 人の上限�
   month_limit  INTEGER CHECK (month_limit >= 0),    -- NULL = 全体の既定。天井はコード
   updated_at   INTEGER NOT NULL,
   PRIMARY KEY (provider, subject_hash)
-) STRICT;
+) STRICT, WITHOUT ROWID;                            -- 行の番号を指した REPLACE で、停止を消されないように
 
 CREATE TABLE settings (
   only_row           INTEGER PRIMARY KEY CHECK (only_row = 1),
@@ -229,8 +229,6 @@ WHEN EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND (id = NEW.id OR accoun
 BEGIN SELECT RAISE(ABORT, 'admin_cannot_be_deleted'); END;
 CREATE TRIGGER user_ids_fixed BEFORE UPDATE OF id, account_no ON users
 WHEN NEW.id <> OLD.id OR NEW.account_no <> OLD.account_no
-BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
-CREATE TRIGGER user_rowid_fixed BEFORE UPDATE ON users WHEN NEW.rowid <> OLD.rowid
 BEGIN SELECT RAISE(ABORT, 'user_ids_are_fixed'); END;
 -- ログインの方法を、別のアカウントへ付け替えない
 CREATE TRIGGER identity_owner_fixed BEFORE UPDATE OF user_id ON identities WHEN NEW.user_id <> OLD.user_id
