@@ -9,6 +9,7 @@
 // the owner reads).
 
 import { QUOTA_INSTANCE_NAME } from "../durable/quota-object.js";
+import { type PauseMark, readPlannedPause } from "../lib/planned-pause.js";
 import { createHealthHandler } from "../routes/health.js";
 import type { Env } from "../types.js";
 
@@ -118,8 +119,34 @@ export async function checkPages(
 // the KV flags and the PAT binding, not public reachability)
 // ---------------------------------------------------------------------------
 
-export async function checkHealth(env: Env): Promise<Problem[]> {
+/**
+ * #1204: what the operator's `planned_pause` mark means next to the accept
+ * switch. Never a problem by itself:
+ *  - `planned`: stopped, and the mark says it is on purpose;
+ *  - `left`: open again, but the mark (any value) is still there;
+ *  - `unread`: nothing can be said about the mark;
+ *  - `none`: everything else (also an alarm without a valid mark).
+ */
+export type PauseState =
+  | { kind: "planned"; since: string; reason: string }
+  | { kind: "left" | "unread" | "none" };
+
+export interface HealthCheck {
+  problems: Problem[];
+  pause: PauseState;
+}
+
+/** Why a mark that is there does not silence the alarm ("" = no mark). */
+const MARK_NOT_USED: Record<Exclude<PauseMark["state"], "valid">, string> = {
+  missing: "",
+  unreadable: "。わざと止めた印（planned_pause）は読めなかった",
+  invalid: "。わざと止めた印（planned_pause）は形が違うので使っていない",
+  future: "。わざと止めた印（planned_pause）は日時が先なので使っていない",
+};
+
+export async function checkHealth(env: Env, now: Date = new Date()): Promise<HealthCheck> {
   const problems: Problem[] = [];
+  let pause: PauseState = { kind: "unread" };
   try {
     const resp = await createHealthHandler()(
       new Request("https://watchdog.internal/api/health"),
@@ -129,10 +156,17 @@ export async function checkHealth(env: Env): Promise<Problem[]> {
     if (body.pat_configured !== true) {
       problems.push({ key: "health:pat", message: "Worker の GH_DISPATCH_PAT が設定されていない" });
     }
-    if (body.accepting !== true) {
+    const mark = await readPlannedPause(env.CONFIG_KV, now);
+    if (body.accepting === true) {
+      if (mark.state === "missing") pause = { kind: "none" };
+      else if (mark.state !== "unreadable") pause = { kind: "left" };
+    } else if (mark.state === "valid") {
+      pause = { kind: "planned", since: mark.mark.since, reason: mark.mark.reason };
+    } else {
+      pause = { kind: "none" };
       problems.push({
         key: "health:accepting",
-        message: "Worker の受付が止まっている（KV の accepting が true でない）",
+        message: `Worker の受付が止まっている（KV の accepting が true でない${MARK_NOT_USED[mark.state]}）`,
       });
     }
     if (body.dispatch_mode !== "live") {
@@ -144,7 +178,7 @@ export async function checkHealth(env: Env): Promise<Problem[]> {
   } catch (error) {
     problems.push({ key: "health:error", message: `/api/health が失敗（${errText(error)}）` });
   }
-  return problems;
+  return { problems, pause };
 }
 
 // ---------------------------------------------------------------------------

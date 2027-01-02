@@ -13,6 +13,7 @@ import {
 } from "../../src/watchdog/checks.js";
 import {
   ALERT_WORKFLOW_FILE,
+  buildSummary,
   CONFERENCE_WATCH_WORKFLOW_FILE,
   decideAlert,
   EMPTY_STATE,
@@ -1391,5 +1392,134 @@ describe("runScheduled", () => {
     expect(d3[0]!.body.inputs.status).toBe("problem");
     expect(d3[0]!.body.inputs.summary).toContain("7 日ごとの再通知");
     expect(d3[0]!.body.inputs.summary).toContain(`${SITE}/ が 500`);
+  });
+});
+
+// #1204: the operator stops new requests on purpose and says so in KV.
+describe("runScheduled: a planned pause", () => {
+  const MARK = { v: 1, reason: "SECRET-REASON", since: "2026-10-12T08:16:00Z" };
+  const DAY = 86_400_000;
+  const pauseEnv = (accepting: string | null, mark: unknown): Partial<Env> => ({
+    CONFIG_KV: {
+      get: async (key: string) => {
+        if (key === "accepting") return accepting;
+        if (key !== "planned_pause" || mark === undefined) return null;
+        if (mark instanceof Error) throw mark;
+        return typeof mark === "string" ? mark : JSON.stringify(mark);
+      },
+    },
+  });
+  const keys = (r: { result: { problems: Array<{ key: string }> } }) =>
+    r.result.problems.map((p) => p.key);
+  const PLANNED = "予定どおり止めている（2026-10-12T08:16:00Z から）";
+  const LEFT = "印（KV の planned_pause）が残っている";
+
+  it.each(["false", null])(
+    "accepting %s with a valid mark: no problem, no alert, logged",
+    async (accepting) => {
+      const r = await run({}, { env: pauseEnv(accepting, MARK) });
+      expect(r.result.problems).toEqual([]);
+      expect(r.result.decision).toEqual({ action: "none" });
+      expect(dispatches(r.calls)).toEqual([]);
+      expect(r.logs.join("\n")).toContain(PLANNED);
+      expect(r.logs.join("\n")).toContain("SECRET-REASON");
+    },
+  );
+
+  it.each<[string, unknown, string]>([
+    ["missing", undefined, "true でない）"],
+    ["unreadable", new Error("KV unavailable"), "読めなかった"],
+    ["not JSON", "paused", "形が違う"],
+    ["an extra field", { ...MARK, by: "me" }, "形が違う"],
+    ["another version", { ...MARK, v: 2 }, "形が違う"],
+    ["dated in the future", { ...MARK, since: "2026-10-13T00:30:01Z" }, "日時が先"],
+  ])("a mark that is %s keeps the alarm", async (_name, mark, why) => {
+    const r = await run({}, { env: pauseEnv("false", mark) });
+    expect(keys(r)).toEqual(["health:accepting"]);
+    const sent = dispatches(r.calls);
+    expect(sent.map((d) => d.body.inputs.status)).toEqual(["problem"]);
+    expect(sent[0]!.body.inputs.summary).toContain("Worker の受付が止まっている");
+    expect(sent[0]!.body.inputs.summary).toContain(why);
+    expect(sent[0]!.body.inputs.summary).not.toContain("予定どおり");
+  });
+
+  it("hides no other problem, and the alert for it carries the state but not the reason", async () => {
+    const r = await run(
+      { pageStatus: { [`${SITE}/`]: 500 } },
+      { env: { ...pauseEnv("false", MARK), DISPATCH_MODE: "live", GH_DISPATCH_PAT: PAT } },
+    );
+    expect(keys(r)).toEqual([`page:${SITE}/`]);
+    const sent = dispatches(r.calls);
+    expect(sent.map((d) => d.body.inputs.status)).toEqual(["problem"]);
+    const summary = sent[0]!.body.inputs.summary!;
+    expect(summary).toContain(`🆕 ${SITE}/ が 500`);
+    expect(summary).toContain(`状態（異常ではない）: 新しいテーマの受付は、${PLANNED}`);
+    expect(summary).not.toContain("SECRET-REASON");
+  });
+
+  it("the other /api/health problems stay", async () => {
+    const r = await run(
+      {},
+      { env: { ...pauseEnv("false", MARK), DISPATCH_MODE: "dry-run", GH_DISPATCH_PAT: "" } },
+    );
+    expect(keys(r)).toContain("health:pat");
+    expect(keys(r)).toContain("health:dispatch_mode");
+    expect(keys(r)).not.toContain("health:accepting");
+  });
+
+  it("the mark written after the alarm closes it, and says why", async () => {
+    const kv = memKv();
+    await run({}, { kv, env: pauseEnv("false", undefined) });
+    const r = await run({}, { kv, at: TUESDAY + DAY, env: pauseEnv("false", MARK) });
+    const sent = dispatches(r.calls);
+    expect(sent.map((d) => d.body.inputs.status)).toEqual(["resolved"]);
+    expect(sent[0]!.body.inputs.summary).toContain(PLANNED);
+    // The mark removed while still stopped: the alarm is back.
+    const gone = await run({}, { kv, at: TUESDAY + 2 * DAY, env: pauseEnv("false", undefined) });
+    expect(dispatches(gone.calls).map((d) => d.body.inputs.status)).toEqual(["problem"]);
+  });
+
+  it("open again with the mark left: one hint, as a note that opens no Issue", async () => {
+    const kv = memKv();
+    const first = await run({}, { kv, env: pauseEnv("true", MARK) });
+    expect(first.result.problems).toEqual([]);
+    expect(dispatches(first.calls).map((d) => [d.workflow, d.body.inputs.status])).toEqual([
+      [ALERT_WORKFLOW_FILE, "note"],
+    ]);
+    expect(dispatches(first.calls)[0]!.body.inputs.summary).toContain(LEFT);
+    const second = await run({}, { kv, at: TUESDAY + DAY, env: pauseEnv("true", MARK) });
+    expect(dispatches(second.calls)).toEqual([]);
+    expect(second.logs.join("\n")).not.toContain(LEFT);
+    // One tick that cannot read the mark does not make it new again.
+    const broken = pauseEnv("true", new Error("KV unavailable"));
+    await run({}, { kv, at: TUESDAY + 2 * DAY, env: broken });
+    const fourth = await run({}, { kv, at: TUESDAY + 3 * DAY, env: pauseEnv("true", MARK) });
+    expect(dispatches(fourth.calls)).toEqual([]);
+    // After the next pause it is said again.
+    await run({}, { kv, at: TUESDAY + 4 * DAY, env: pauseEnv("false", MARK) });
+    const later = await run({}, { kv, at: TUESDAY + 5 * DAY, env: pauseEnv("true", MARK) });
+    expect(dispatches(later.calls).map((d) => d.body.inputs.status)).toEqual(["note"]);
+  });
+
+  it("the hint rides on an alert that goes out anyway, and is tried again after a failed send", async () => {
+    const kv = memKv();
+    const s: Scenario = { pageStatus: { [`${SITE}/`]: 500 } };
+    const failed = await run({ ...s, dispatchStatus: 403 }, { kv, env: pauseEnv("true", MARK) });
+    expect(failed.result.state.pause_hint_said).toBeUndefined();
+    const sent = await run(s, { kv, at: TUESDAY + DAY, env: pauseEnv("true", MARK) });
+    const d = dispatches(sent.calls);
+    expect(d.map((x) => x.body.inputs.status)).toEqual(["problem"]);
+    expect(d[0]!.body.inputs.summary).toContain(`${SITE}/ が 500`);
+    expect(d[0]!.body.inputs.summary).toContain(LEFT);
+    const next = await run(s, { kv, at: TUESDAY + 2 * DAY, env: pauseEnv("true", MARK) });
+    expect(dispatches(next.calls)).toEqual([]);
+  });
+
+  it("a note longer than the limit gives way to the problems", () => {
+    const notify = [{ key: "a", message: "x".repeat(5_950) }];
+    const decision = { action: "problem", reason: "new", notify } as const;
+    const text = buildSummary("", decision, new Date(TUESDAY), "y".repeat(100));
+    expect(text).toContain(notify[0]!.message);
+    expect(text).not.toContain("yyy");
   });
 });

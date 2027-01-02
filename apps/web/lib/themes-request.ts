@@ -12,6 +12,7 @@
  * components/themes/ThemeRequestForm.tsx and
  * components/themes/ThemeProgress.tsx, built on top of these helpers.
  */
+import { PAUSED_MESSAGE_JA } from "./themes-paused";
 import { SLUG_RE } from "./themes-slug";
 
 // ---- Request-id polling -------------------------------------------------
@@ -332,9 +333,8 @@ export const JAPANESE_CHAR_RE = /[぀-ヿ㐀-鿿]/;
  * Worker-authored message meant to be shown as-is.
  *
  * `paused` (§4.2-7 accept-stop switch, apps/api's
- * `src/lib/kv-flags.ts` / `src/routes/themes.ts`) gets the exact
- * Japanese copy the design doc specifies:
- * 「現在受付を一時停止しています」.
+ * `src/lib/kv-flags.ts` / `src/routes/themes.ts`) gets its own
+ * Japanese copy, {@link PAUSED_MESSAGE_JA}.
  */
 export const WORKER_STATUS_MESSAGE_JA: Record<number, string> = {
   403: "このページ以外からの依頼は受け付けていません",
@@ -343,10 +343,6 @@ export const WORKER_STATUS_MESSAGE_JA: Record<number, string> = {
   502: "GitHub への依頼に失敗しました。時間をおいて再度お試しください",
   503: "既存テーマの確認に失敗しました。時間をおいて再度お試しください",
 };
-
-/** The §4.2-7 accept-stop switch's message, shown instead of the
- * generic 503 text when the server reports `status: "paused"`. */
-export const PAUSED_MESSAGE_JA = "現在受付を一時停止しています";
 
 /** Japanese copy for the Worker's two rate limits (apps/api
  * src/routes/themes.ts): the Worker's English message used to be shown
@@ -368,7 +364,7 @@ export function localizedFailureMessage(status: number, workerMessage: string | 
 }
 
 /** Pre-filled GitHub Issue URL used both in degraded mode (no API_BASE
- * configured) and as the fallback CTA on 502/503/paused Worker
+ * configured) and as the fallback CTA on 502/503 Worker
  * failures. Matches `.github/ISSUE_TEMPLATE/theme-request.yml`'s shape
  * so operators can manually dispatch theme-on-demand.yml. */
 export function issueUrlFor(theme: string): string {

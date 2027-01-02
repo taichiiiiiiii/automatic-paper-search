@@ -192,7 +192,7 @@ describe("#1163: the waiting page", () => {
     vi.spyOn(dataThemes, "fetchLineageQualityManifest").mockResolvedValue(null);
     const health = vi
       .spyOn(dataThemes, "fetchThemeApiState")
-      .mockResolvedValue({ accepting: true, freshOn });
+      .mockResolvedValue({ accepting: true, paused: false, freshOn });
     await start(undefined, async () => {
       render(<ThemesClient />);
       await pass(0);

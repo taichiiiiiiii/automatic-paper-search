@@ -67,6 +67,8 @@ pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id=3e11d3e73d
 
 `theme_fresh`（新しいテーマをサイトに出る前に見せるか、#1158）も後から足した鍵。無い・読めない・形が違うときは切。値と手順は「自動 11」。
 
+`planned_pause`（受付をわざと止めた印、#1204）も後から足した鍵。見張りだけが読む。**2027-01-02 17:16 JST から `accepting` は `false`**（オーナーの決定）。形と手順は「運用: 新しいテーマの受付をわざと止める・再開する」。
+
 ---
 
 ## P0 前提（☐ ユーザー作業、デプロイなし）
@@ -695,6 +697,71 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 - 止めたいとき: `wrangler.jsonc` の `triggers.crons` から `30 0 * * *` を外してデプロイ（`*/5 * * * *` は依頼の見回りなので残す）。急ぎなら GitHub で `alert.yml` を Disable workflow にする（Worker の dispatch は失敗し、Workers Logs に残るだけ）。
 - PAT が失効すると通知も止まる（dispatch が 401）。そのため失効日を 14 日前・3 日前に知らせる。失効後は Hermes の見張り（並行期間中）か、Workers Logs の `alert dispatch failed: 401` でしか分からない。
 - 新しい回の issue（ラベル `conference-watch`）: 新しい pending-edition が出たときだけ書く。自動では公開しない。承認は issue に書いたコマンド（arXiv 経由の `conference-on-demand.yml`）か、公式 proceedings のアダプタ（design 52 §8.3）で一覧を作る。
+
+## 運用: 新しいテーマの受付をわざと止める・再開する（#1204、設計 58 §2）
+
+受付を止めるのは KV `accepting` だけ。`planned_pause` は「わざと止めた」と見張りに教える印で、これ自体は何も止めない・開けない。
+
+| `accepting` | 印 | 毎日の見張り（09:30 JST） |
+|---|---|---|
+| `"true"` でない | 正しい形 | 異常にしない。Issue も開かない。ほかの問題で知らせが出る時だけ「状態」として 1 行添える |
+| `"true"` でない | 無い・読めない・形が違う・日時が先 | 今までどおり「受付が止まっている」と知らせる |
+| `"true"` | 残っている | 異常にしない。「印が残っている」と 1 回だけ書く（開いている見張りの Issue へのコメントと Workers Logs。Issue が無ければ Logs だけ） |
+
+印の形は次のとおり。欄が 1 つでも多い・足りないと、印が無いのと同じ扱いになる。
+
+- `v`: 数の `1`
+- `reason`: 1 行、1〜200 文字。Workers Logs にだけ出る（Issue・`/api/health`・サイトには出ない）。秘密や個人の情報は書かない
+- `since`: 止めた時刻。UTC で `2027-01-02T08:16:00Z` の形だけ（日本時間から 9 時間引く）。今より先の時刻は使えない
+
+どれもリポジトリの一番上で流す。☐ はオーナーの承認が要る操作。
+
+**止める（☐）**
+
+1. 印を先に書く（逆の順だと、間に見張りが動いた時に異常と出る）。`reason` は状況に合わせて変える。
+
+```bash
+SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f planned_pause '{"v":1,"reason":"account feature in preparation (#1188)","since":"'"$SINCE"'"}' --remote
+```
+
+2. 受付を止める。
+
+```bash
+pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting false --remote
+```
+
+3. 印を読み戻し、書いたとおりか見る。60 秒以上待って `/api/health` が `accepting:false`（印はここには出ない）。
+
+```bash
+pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f planned_pause --remote --text
+```
+
+4. 次の 00:30 UTC の後、Workers Logs に `state, not a problem` の行があり、`health:accepting` が無い。
+
+**もう止まっている時に印だけ書く**（2027-01-02 17:16 JST の停止の分。#1204 の配備の後に 1 回）
+
+```bash
+pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f planned_pause '{"v":1,"reason":"account feature in preparation (#1188)","since":"2027-01-02T08:16:00Z"}' --remote
+```
+
+**再開する（☐。今はしない）**
+
+今の受付を `true` に戻すと、依頼したテーマはまた**全員に公開**される。アカウントができた後の再開は、`accepting` ではなく、ログインした人の**非公開の依頼だけ**を別のスイッチで開く（設計 58 §2・§11）。その時も `accepting` は `false`、印も残したままにする。
+
+公開の依頼を受ける形にもう一度戻すとオーナーが決めた時だけ、次の順で流す（受付を先に開け、印は後で消す）。
+
+```bash
+pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote
+pnpm --filter @paperpilot/api exec wrangler kv key delete --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f planned_pause --remote
+```
+
+**注意**
+
+- **わざと止めている間は、この手順書のほかの節の「`accepting=true` に戻す」を流さない。** 確かめの「`accepting: true`」は `false` と読み替える。
+- 印を消し忘れると、次に思わず止まった時も知らせが出ない。再開したら必ず消す。
+- 作業のための短い停止には印を書かない。長引いた時に見張りが知らせるため。
+- サイトは `/api/health` の `accepting` だけを見るので、印が無くても、止まっていれば「受付は、いま止めています」の文を出す。
 
 ## 運用: リリース後のブラウザ検査（prod-e2e.yml）
 

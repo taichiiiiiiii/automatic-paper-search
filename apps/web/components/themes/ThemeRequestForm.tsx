@@ -473,20 +473,11 @@ export function ThemeRequestForm({
               ),
           });
           return;
-        case "paused": {
-          setStatus({
-            kind: "err",
-            node: (
-              <>
-                ❌ {outcome.message}{" "}
-                <a href={issueUrlFor(raw)} target="_blank" rel="noopener">
-                  GitHub Issue で送信 →
-                </a>
-              </>
-            ),
-          });
+        case "paused":
+          // #1204: no GitHub Issue link here. It is another way to send the
+          // same request, and a public one.
+          setStatus({ kind: "err", node: outcome.message });
           return;
-        }
         case "error": {
           setStatus({
             kind: "err",
