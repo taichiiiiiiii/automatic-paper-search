@@ -59,6 +59,7 @@ const ROUTED_INSTANCES = {
 } as const satisfies Record<string, { a: PipelineInstance; v: PipelineInstance }>;
 /** The one line to change to go back: `"standard"`. */
 export const ROUTED_SIZES: keyof typeof ROUTED_INSTANCES = "4gib";
+export const ROUTED_SOURCE_INSTANCE: PipelineInstance = ROUTED_INSTANCES[ROUTED_SIZES].a;
 /** #1194: V's cost is held when A starts. */
 export const ROUTED_VERIFY_INSTANCE: PipelineInstance = ROUTED_INSTANCES[ROUTED_SIZES].v;
 /** theme-on-demand.yml's quick generate step after `--theme` (a test pins them equal). */

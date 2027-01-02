@@ -179,7 +179,11 @@ describe("the real D1", () => {
       await cost("suspend", () => suspendAccount(db, action));
       await cost("leave", () => deleteAccount(db, a.id, NOW));
       const files = { async *list() {}, async remove() {} };
-      const ledger = { known: async (ids: readonly string[]) => new Set(ids) };
+      const ledger = {
+        known: async (ids: readonly string[]) => new Set(ids),
+        failed: async () => new Map(),
+        unused: async () => new Set<string>(),
+      };
       const deps = { db, files, ledger };
       await cost("sweep, every 15 minutes", () => sweepOften(deps, NOW));
       await cost("sweep, hourly", () => sweepHourly(deps, NOW));

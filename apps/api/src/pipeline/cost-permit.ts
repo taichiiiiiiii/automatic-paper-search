@@ -36,7 +36,11 @@ import {
   type StartPermit,
   withStepTimeout,
 } from "./container-run.js";
-import { ROUTED_REQUEST_TTL_MS, ROUTED_VERIFY_INSTANCE } from "./routed-runs.js";
+import {
+  ROUTED_REQUEST_TTL_MS,
+  ROUTED_SOURCE_INSTANCE,
+  ROUTED_VERIFY_INSTANCE,
+} from "./routed-runs.js";
 
 // ------------------------------------------------------------ the switch
 
@@ -128,7 +132,8 @@ const WEEKLY_HOLD = WEEKLY_JOBS_ON_CLOUDFLARE ? SCHEDULED_HOLD : [];
 
 // ------------------------------------------------------------ the ledger
 
-/** The last three have no start path yet; the PR that adds one names its kind. */
+/** `expansion` and `scheduled` have no start path yet; the PR that adds one names its
+ * kind. `private` has its rules (below, and #1203) and no caller. */
 export const PERMIT_KINDS = [
   "visitor",
   "rehearsal",
@@ -150,12 +155,17 @@ export interface PermitAsk extends Load {
   group?: string;
   /** The pair's second run, held with the first: accepted work is not cut in half. */
   follow?: Load;
+  /** #1203: not a run, but the money of a private lineage, held when it is accepted.
+   * Each run of its `group` uses one of these up (`part` of its row). */
+  reserve?: readonly Load[];
 }
 
 interface PermitRow extends Omit<PermitAsk, "id"> {
   state: "held" | "settled" | "released";
   /** It passed the ceiling and ran all the same (`record`). */
   over?: true;
+  /** Which of its reservation's loads this private run uses. */
+  part?: number;
 }
 interface CostMonth {
   v: 1;
@@ -173,8 +183,14 @@ export const COST_MONTH_PREFIX = "cost-month:";
 const MAX_ROWS = 5_000;
 
 const monthOf = (at: number) => new Date(at).toISOString().slice(0, 7);
+/** A private build waits for hours at most, its expansion included. */
+const RESERVE_TTL_MS = 2 * 24 * 60 * 60_000;
 /** The months a permit of this time can be in: its own, or its pair's. */
-const monthsOf = (at: number) => [...new Set([monthOf(at), monthOf(at - ROUTED_REQUEST_TTL_MS)])];
+const monthsOf = ({ at, kind, reserve }: PermitAsk) => {
+  const back =
+    kind !== "private" ? ROUTED_REQUEST_TTL_MS : reserve === undefined ? RESERVE_TTL_MS : 0;
+  return [...new Set([monthOf(at), monthOf(at - back)])];
+};
 
 /** Anything but a month this version wrote throws: unreadable is not empty. */
 function readMonth(kv: PermitKv, month: string): CostMonth {
@@ -193,6 +209,20 @@ const followHeld = (row: PermitRow, rows: readonly PermitRow[], now: number) =>
   now - row.at <= ROUTED_REQUEST_TTL_MS &&
   !rows.some((r) => r !== row && r.group === row.group && r.state !== "released");
 
+/** #1203: what a private lineage may still start, by its index in `reserve`. */
+const reserveLeft = (row: PermitRow, rows: readonly PermitRow[]): Array<[number, Load]> =>
+  row.reserve === undefined || row.state !== "held"
+    ? []
+    : [...row.reserve.entries()].filter(
+        ([i]) => !rows.some((r) => r.group === row.group && r.part === i && r.state !== "released"),
+      );
+/** The load a private run uses: of its own size, and not shorter than the run. */
+const reservedFor = (ask: PermitAsk, rows: readonly PermitRow[]) =>
+  rows
+    .filter((r) => r.group === ask.group)
+    .flatMap((r) => reserveLeft(r, rows))
+    .find(([, l]) => JSON.stringify(l.size) === JSON.stringify(ask.size) && l.ms >= ask.ms)?.[0];
+
 /** "Used + held + the scheduled jobs' share" (+ `extra`) in dollars. */
 function countedUsd(
   m: CostMonth,
@@ -205,6 +235,7 @@ function countedUsd(
   for (const r of rows) {
     if (r.kind !== "scheduled") loads.push(r);
     if (r.follow !== undefined && followHeld(r, rows, now)) loads.push(r.follow);
+    for (const [, load] of reserveLeft(r, rows)) loads.push(load);
   }
   const total = usageOf(loads);
   const scheduled = usageOf(rows.filter((r) => r.kind === "scheduled"));
@@ -214,6 +245,14 @@ function countedUsd(
   if (!Number.isFinite(usd)) throw new TypeError("cost ledger unreadable");
   return usd;
 }
+
+/** Without what is only held: open runs, reservations and second runs to come. */
+const finishedRows = (m: CostMonth): CostMonth["rows"] =>
+  Object.fromEntries(
+    Object.entries(m.rows)
+      .filter(([, r]) => r.state !== "held")
+      .map(([id, { follow: _, ...r }]) => [id, r]),
+  );
 
 const validLoad = (l: Load) =>
   [l.ms, l.size?.vcpu, l.size?.memoryMib, l.size?.diskMb].every(
@@ -225,25 +264,43 @@ function checkAsk(ask: PermitAsk): void {
     !PERMIT_KINDS.includes(ask.kind) ||
     !Number.isFinite(ask.at) ||
     !validLoad(ask) ||
-    (ask.follow !== undefined && !validLoad(ask.follow))
+    (ask.follow !== undefined && !validLoad(ask.follow)) ||
+    (ask.reserve !== undefined && !ask.reserve.every(validLoad)) ||
+    (ask.kind === "private" && typeof ask.group !== "string")
   )
     throw new TypeError("cost permit: bad ask");
 }
 
 /** Where the permit is, or belongs: its pair's month when that holds its share. */
 function locate(kv: PermitKv, ask: PermitAsk) {
-  const months = monthsOf(ask.at).map((name) => ({ name, m: readMonth(kv, name) }));
+  const months = monthsOf(ask).map((name) => ({ name, m: readMonth(kv, name) }));
   const stored = months.find(({ m }) => Object.hasOwn(m.rows, ask.id));
   const pair = months.find(({ m }) => {
     const rows = Object.values(m.rows);
     return (
+      ask.kind !== "private" &&
       ask.group !== undefined &&
       ask.follow === undefined &&
       rows.some((r) => r.group === ask.group && followHeld(r, rows, ask.at))
     );
   });
-  const { name, m } = stored ?? pair ?? months[0]!;
-  return { name, m, row: stored?.m.rows[ask.id], covered: pair !== undefined };
+  // #1203: a private run belongs to its lineage's reservation.
+  let part: number | undefined;
+  const own =
+    ask.kind !== "private" || ask.reserve !== undefined
+      ? undefined
+      : months.find(({ m }) => {
+          part = reservedFor(ask, Object.values(m.rows));
+          return part !== undefined;
+        });
+  const { name, m } = stored ?? pair ?? own ?? months[0]!;
+  return {
+    name,
+    m,
+    row: stored?.m.rows[ask.id],
+    covered: pair !== undefined || own !== undefined,
+    part: part === undefined ? {} : { part },
+  };
 }
 
 const rowOf = ({ id: _id, ...ask }: PermitAsk, state: PermitRow["state"]): PermitRow => ({
@@ -256,7 +313,10 @@ const addRow = (m: CostMonth, id: string, row: PermitRow) => {
   m.rows[id] = row;
 };
 
-export type PermitAnswer = { ok: true } | { ok: false; error: "cost_ceiling" | "permit_closed" };
+export type PermitAnswer =
+  | { ok: true }
+  /** `cost_busy` (#1203, a private lineage only): there is room once open work ends. */
+  | { ok: false; error: "cost_ceiling" | "cost_busy" | "permit_closed" };
 
 /** Holds the worst case. Repeating an ask changes nothing. */
 export function takePermit(
@@ -267,17 +327,23 @@ export function takePermit(
   weekly = WEEKLY_HOLD,
 ): PermitAnswer {
   checkAsk(ask);
-  const { name, m, row, covered } = locate(kv, ask);
+  const { name, m, row, covered, part } = locate(kv, ask);
   if (row !== undefined)
     return row.state === "held" ? { ok: true } : { ok: false, error: "permit_closed" };
-  const extra = ask.follow === undefined ? [ask] : [ask, ask.follow];
+  // #1203: a private run was paid for when its request was accepted, or it does not start.
+  if (ask.kind === "private" && ask.reserve === undefined && !covered)
+    return { ok: false, error: "permit_closed" };
+  const extra = [ask, ...(ask.follow ? [ask.follow] : []), ...(ask.reserve ?? [])];
   const over = !covered && countedUsd(m, now, weekly, extra) > COST_CEILING_USD;
   if (over && enforce) {
     m.refused += 1;
     save(kv, name, m);
-    return { ok: false, error: "cost_ceiling" };
+    const busy =
+      ask.reserve !== undefined &&
+      countedUsd({ ...m, rows: finishedRows(m) }, now, weekly, extra) <= COST_CEILING_USD;
+    return { ok: false, error: busy ? "cost_busy" : "cost_ceiling" };
   }
-  addRow(m, ask.id, { ...rowOf(ask, "held"), ...(over ? { over: true as const } : {}) });
+  addRow(m, ask.id, { ...rowOf(ask, "held"), ...part, ...(over ? { over: true as const } : {}) });
   save(kv, name, m);
   return { ok: true };
 }
@@ -296,9 +362,10 @@ export interface PermitNews {
  */
 export function reportPermit(kv: PermitKv, ask: PermitAsk, news: PermitNews): void {
   checkAsk({ ...ask, ms: news.ms });
-  const { name, m, row } = locate(kv, ask);
+  const { name, m, row, part } = locate(kv, ask);
   const cpu = news.cpu_ms === undefined ? {} : { cpu_ms: news.cpu_ms };
-  if (row === undefined) addRow(m, ask.id, { ...rowOf(ask, news.state), ms: news.ms, ...cpu });
+  if (row === undefined)
+    addRow(m, ask.id, { ...rowOf(ask, news.state), ...part, ms: news.ms, ...cpu });
   else if (row.state !== "held") return;
   else {
     row.ms = news.state === "held" ? Math.max(row.ms, news.ms) : news.ms;
@@ -306,6 +373,31 @@ export function reportPermit(kv: PermitKv, ask: PermitAsk, news: PermitNews): vo
     Object.assign(row, cpu);
   }
   save(kv, name, m);
+}
+
+/**
+ * #1203 (design 58 §7.2): the worst case of one private lineage: both runs of its
+ * build and both of its expansion to their last minute, about $0.39. Design 58 has no
+ * limit for the expansion yet; the PR that adds it starts nothing longer than this.
+ */
+export const PRIVATE_EXPANSION_MAX_MS = 30 * 60_000;
+export const PRIVATE_RESERVE: readonly Load[] = [
+  PIPELINE_ROUTED_MAX_RUN_MS,
+  PRIVATE_EXPANSION_MAX_MS,
+].flatMap((ms) =>
+  [ROUTED_SOURCE_INSTANCE, ROUTED_VERIFY_INSTANCE].map((name) => ({
+    size: permitSize(name),
+    ms: ms + PIPELINE_SETTLE_MS,
+  })),
+);
+/** `day` is the UTC day the lineage was accepted on: its month pays. */
+export function privateReserve(buildId: string, day: string): PermitAsk {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(at)) throw new TypeError("cost permit: bad day");
+  const size = PRIVATE_RESERVE[0]!.size;
+  // No run of its own: 0 ms.
+  const ask = { id: `reserve.${buildId}`, kind: "private" as const, group: buildId };
+  return { ...ask, at, size, ms: 0, reserve: PRIVATE_RESERVE };
 }
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -326,9 +418,11 @@ export function viewPermits(kv: PermitKv, now: number, weekly = WEEKLY_HOLD) {
 
 function viewMonth(kv: PermitKv, month: string, now: number, weekly: readonly Load[]) {
   const m = readMonth(kv, month);
-  const rows = Object.values(m.rows);
+  const all = Object.values(m.rows);
+  const rows = all.filter((r) => r.reserve === undefined);
   const settled = rows.filter((r) => r.state === "settled");
   const held = rows.filter((r) => r.state === "held");
+  const open = all.filter((r) => r.state === "held");
   const u = usageOf(settled);
   return {
     month,
@@ -351,8 +445,8 @@ function viewMonth(kv: PermitKv, month: string, now: number, weekly: readonly Lo
     /** Finished runs whose CPU counts as fully used. */
     cpu_unknown: settled.filter(cpuUnknown).length,
     never_started: rows.filter((r) => r.state === "released").length,
-    oldest_held_at: held.length === 0 ? null : Math.min(...held.map((r) => r.at)),
-    would_refuse: rows.filter((r) => r.over).length,
+    oldest_held_at: open.length === 0 ? null : Math.min(...open.map((r) => r.at)),
+    would_refuse: all.filter((r) => r.over).length,
     refused: m.refused,
   };
 }
@@ -396,13 +490,15 @@ export function permitAsk(
     kind:
       routed === undefined
         ? "operator"
-        : routed.request_id.startsWith("rehearsal-")
-          ? "rehearsal"
-          : "visitor",
+        : routed.private === true
+          ? "private"
+          : routed.request_id.startsWith("rehearsal-")
+            ? "rehearsal"
+            : "visitor",
     at,
     ...worst(spec.instance ?? PIPELINE_INSTANCE, ceilingMs),
     ...(routed !== undefined ? { group: routed.request_id } : {}),
-    ...(routed !== undefined && gate?.mode === "candidate"
+    ...(routed !== undefined && routed.private !== true && gate?.mode === "candidate"
       ? { follow: worst(ROUTED_VERIFY_INSTANCE, PIPELINE_ROUTED_MAX_RUN_MS) }
       : {}),
   };
