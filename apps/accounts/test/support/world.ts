@@ -93,9 +93,11 @@ export async function built(
   more: object = {},
 ): Promise<string> {
   const requestId = await asked(db, userId, themeKey, more);
-  await startBuild(db, { requestId, buildId: `b-${requestId}`, now: NOW });
+  // Never made from the request's number: it stays in `charges` with the hash.
+  const buildId = crypto.randomUUID();
+  await startBuild(db, { requestId, buildId, now: NOW });
   const outcome = await finishBuild(db, {
-    buildId: `b-${requestId}`,
+    buildId,
     result: resultFor(themeKey, resultId),
     now: NOW + 210,
   });
