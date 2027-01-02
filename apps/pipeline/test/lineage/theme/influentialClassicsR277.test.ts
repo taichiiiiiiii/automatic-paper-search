@@ -5,12 +5,15 @@
  * ceiling (2 x 3,797 = 7,594) removed FCN (45k citations), which 28 of
  * the 34 lineage papers cite.
  */
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
+import type { DerivedEdge } from "../../../src/lineage/classify/classify.js";
 import type { ThemeGraphNode } from "../../../src/lineage/shared/node.js";
+import { ArxivBackground } from "../../../src/lineage/theme/arxivBackground.js";
 import { ArxivHtmlContextSource } from "../../../src/lineage/theme/arxivHtmlSource.js";
 import {
   addCrossNodeEdges,
@@ -513,7 +516,7 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
   /** The #677-review fixture: two classics (FCN cited by 9, DeepLab by 10
    * lineage nodes) and an arXiv HTML source that records every page asked
    * for; `arxivMaxFetches` as given (absent = the default). */
-  async function withHtml(arxivMaxFetches?: number) {
+  async function withHtml(arxivMaxFetches?: number, queue?: ArxivBackground<DerivedEdge>) {
     const asked: string[] = [];
     const stats = { fetches: 0 } as { fetches: number };
     const html = {
@@ -537,7 +540,15 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
       provider: null,
       stats: newS2RelationStats(),
       arxivHtml: html,
+      arxivBackground: queue ?? null,
     } as unknown as S2RelationContext;
+    // #1206: a page of the walk that is still on its way when the pass starts.
+    queue?.add(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      asked.push("the walk's");
+      stats.fetches += 1;
+      return null;
+    });
     const nodes = lineage();
     const edges: ThemeEdge[] = [];
     const tally: OutsideReferenceTally = new Map();
@@ -600,6 +611,16 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
     const zero = await withHtml(0);
     expect(zero.asked).toEqual([]);
     expect(JSON.stringify(zero.edges)).toBe(JSON.stringify(def.edges));
+  });
+
+  it("#1206: a cap of its own counts only its own pages, after the walk's", async () => {
+    const before = await withHtml(5);
+    const beside = await withHtml(5, new ArxivBackground<DerivedEdge>({ clock: () => 0 }));
+    expect(before.asked).toHaveLength(5);
+    expect(beside.asked).toEqual(["the walk's", ...before.asked]);
+    expect(beside.res.arxivFetches).toBe(before.res.arxivFetches);
+    expect(beside.res.arxivCapSkips).toBe(before.res.arxivCapSkips);
+    expect(JSON.stringify(beside.edges)).toBe(JSON.stringify(before.edges));
   });
 
   it("#689: ArxivHtmlContextSource.needsFetch is true only for a page neither parsed this run nor cached", async () => {

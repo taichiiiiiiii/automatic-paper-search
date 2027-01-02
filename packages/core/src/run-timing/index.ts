@@ -15,6 +15,10 @@ export const CLI_PHASES = [
   "descendants",
   "cross_node",
   "influential_classics",
+  // #1206: the walk is done and only the arXiv pages read beside it are still on
+  // their way (absent when the walk waited for each page itself). The phases
+  // before it add up to the earliest moment a first view could start.
+  "arxiv_wait",
   "rest",
 ] as const;
 export type CliPhase = (typeof CLI_PHASES)[number];
@@ -31,6 +35,9 @@ export type CliPhase = (typeof CLI_PHASES)[number];
  *    wasted or aborted), `extra` (requests of those unused answers = what
  *    the read-ahead added to S2's load), `early_used` (hits of the jobs
  *    queued early for the descendants pass).
+ *  - #1206: `s2_walk_ms`: wall time the walk itself stood in Semantic Scholar
+ *    lookups (spacing, requests, back-off, waiting for a read-ahead answer),
+ *    never an arXiv wait (`arxiv_blocked_ms` is the walk's, in both orders).
  * The wrapper drops them first when a summary would exceed the body cap.
  */
 export const CLI_TIMING_FIELDS_1037 = [
@@ -40,6 +47,7 @@ export const CLI_TIMING_FIELDS_1037 = [
   "s2_readahead_unused",
   "s2_readahead_extra",
   "s2_readahead_early_used",
+  "s2_walk_ms",
 ] as const;
 
 /** #1037: counters that are a moment, combined by max (not summed). */

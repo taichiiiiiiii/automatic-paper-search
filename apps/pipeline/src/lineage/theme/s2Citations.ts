@@ -682,6 +682,11 @@ export class S2CitationSource {
     backoffOtherMs: 0,
     httpMs: 0,
   };
+  /** #1206: wall time the walk stood in S2 lookups (spacing, requests, back-off,
+   * waiting for a read-ahead answer); overlapping calls count once. */
+  walkMs = 0;
+  private walkDepth = 0;
+  private walkSince = 0;
   /** #669: pacer waits, HTTP and backoff sleeps of the S2 read-ahead (ms),
    * which runs beside the walk; kept out of {@link time} (`read_ahead_s`). */
   readAheadTimeMs = 0;
@@ -719,6 +724,22 @@ export class S2CitationSource {
 
   private now(): Date {
     return this.deps.now ? this.deps.now() : new Date();
+  }
+
+  /** #1206: the breaker has opened and no later request has closed it (its
+   * cool-down runs on the clock). */
+  get breakerOpen(): boolean {
+    return this.breakerOpenUntil !== null;
+  }
+
+  private async walkTimed<T>(fn: () => Promise<T>): Promise<T> {
+    const clock = this.deps.monotonicNow ?? Date.now;
+    if (this.walkDepth++ === 0) this.walkSince = clock();
+    try {
+      return await fn();
+    } finally {
+      if (--this.walkDepth === 0) this.walkMs += clock() - this.walkSince;
+    }
   }
 
   private fresh(entry: CitingEntry): boolean {
@@ -987,7 +1008,7 @@ export class S2CitationSource {
     if (entry && entry.s2 === null) return "not-found";
     let refs = this.memo.get(ck);
     if (refs === undefined) {
-      const got = await this.citingList(ck, citing);
+      const got = await this.walkTimed(() => this.citingList(ck, citing));
       if (got === "failed") {
         this.memo.set(ck, null);
         return "failed";
@@ -1626,9 +1647,10 @@ export class S2CitationSource {
    * (the walk) or records it for when the walk takes the answer (the
    * read-ahead), so the walk sees the same sequence either way. */
   private async getJson(url: string, mode: S2Mode = LIVE): Promise<Record<string, unknown> | null> {
-    if (mode.readAhead || this.ra === null) return this.getJsonOnce(url, mode);
+    if (mode.readAhead) return this.getJsonOnce(url, mode);
+    if (this.ra === null) return this.walkTimed(() => this.getJsonOnce(url, mode));
     try {
-      return await this.getJsonOnce(url, mode);
+      return await this.walkTimed(() => this.getJsonOnce(url, mode));
     } finally {
       // #669: a walk answer may have reset the give-up count.
       this.kickReadAhead();
