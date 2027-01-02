@@ -78,9 +78,10 @@ export interface LedgerStorage extends LedgerTxn {
   transaction<T>(fn: (txn: LedgerTxn) => Promise<T>): Promise<T>;
 }
 
-/** D-57-52: above either cap a request goes to GitHub; it is never refused. */
+/** D-57-52: above either cap a request goes to GitHub; it is never refused.
+ * #1184: 100 -> 10 a month (owner, 2027-01-02), to stay near the plan's included usage. */
 export const ROUTE_CAP_PER_DAY = 10;
-export const ROUTE_CAP_PER_MONTH = 100;
+export const ROUTE_CAP_PER_MONTH = 10;
 /** §19.9.8: this many counted hand-offs in a row open the breaker. */
 export const HANDOFFS_IN_A_ROW_LIMIT = 3;
 /** §19.9.5: the line for building D-57-39 c. Reported, opens nothing. */
