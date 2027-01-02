@@ -226,7 +226,7 @@ describe("take: claim, route, caps and breaker in one call", () => {
     expect(await w.take(2)).toMatchObject({ route: "cloudflare" });
   });
 
-  it("the 11th of a UTC day goes to GitHub; the next day starts again", async () => {
+  it("the 11th of a UTC day goes to GitHub; the next day the month cap still holds", async () => {
     const w = ledger();
     for (let n = 1; n <= 10; n += 1) {
       expect(await w.take(n)).toMatchObject({ route: "cloudflare" });
@@ -234,20 +234,20 @@ describe("take: claim, route, caps and breaker in one call", () => {
     }
     expect(await w.take(11)).toMatchObject({ route: "github", reason: "day_cap", new_only: true });
     vi.setSystemTime(Date.parse("2026-12-31T00:00:00Z"));
-    expect(await w.take(12)).toMatchObject({ route: "cloudflare" });
+    expect(await w.take(12)).toMatchObject({ route: "github", reason: "month_cap" });
   });
 
-  it("the 101st of a UTC month goes to GitHub; the next month starts again", async () => {
+  it("the 11th of a UTC month goes to GitHub; the next month starts again", async () => {
     const w = ledger();
     vi.setSystemTime(Date.parse("2026-12-01T00:00:00Z"));
-    for (let n = 1; n <= 100; n += 1) {
+    for (let n = 1; n <= 10; n += 1) {
       expect(await w.take(n)).toMatchObject({ route: "cloudflare" });
       await w.move("accepted", "suppressed", {}, n);
-      if (n % 10 === 0) pass(DAY);
+      pass(DAY);
     }
-    expect(await w.take(101)).toMatchObject({ route: "github", reason: "month_cap" });
+    expect(await w.take(11)).toMatchObject({ route: "github", reason: "month_cap" });
     vi.setSystemTime(Date.parse("2027-01-01T00:00:00Z"));
-    expect(await w.take(102)).toMatchObject({ route: "cloudflare" });
+    expect(await w.take(12)).toMatchObject({ route: "cloudflare" });
   });
 
   it("counts, breaker or outcomes it cannot read never open the route", async () => {
@@ -1045,7 +1045,7 @@ describe("the counters outside the rows", () => {
     let n = 0;
     const run = async (to: RowState, reason?: string) => {
       n += 1;
-      if (n % 10 === 1 && n > 1) pass(DAY * (n % 100 === 1 ? 31 : 1));
+      if (n % 10 === 1 && n > 1) pass(DAY * 31); // ten a month
       await w.walk("building", n);
       await w.move("building", to, reason ? { reason } : {}, n);
       if (to === "github:pending") await w.move(to, "github:sent", {}, n);
