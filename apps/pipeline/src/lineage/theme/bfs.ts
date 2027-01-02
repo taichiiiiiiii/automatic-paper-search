@@ -1861,7 +1861,8 @@ export async function addInfluentialClassics(
     result.edgesAdded = edgesAdded;
     // The classics' own reference lists: the cross-node walk with them as
     // the citing papers (the first pass ran before they were nodes). In
-    // admission order, which is deterministic (refs desc, then id).
+    // admission order, which is deterministic (refs desc, then id; the
+    // earlier version of a republished pair first).
     if (admitted.length > 0 && options.crossNode) {
       const walk = emptyCrossNodeStats();
       const nodeIds = new Set(nodes.keys());
