@@ -270,6 +270,20 @@ describe("the BFS keeps the earlier node (#1081)", () => {
     ]);
   });
 
+  it.each([
+    ["the later one from OpenAlex", 15000, 0, 23419, undefined],
+    ["the later one from S2", 0, 30000, 30000, "semantic_scholar"],
+    ["the earlier one from S2", 40000, 30000, 40000, "semantic_scholar"],
+  ])("the larger count keeps its own source: %s", async (_name, s2Early, s2Late, count, source) => {
+    const r = await run({
+      s1: [{ ...early, _s2_citation_count: s2Early } as ThemePaper],
+      s2: [{ ...late, _s2_citation_count: s2Late } as ThemePaper],
+    });
+    expect([...r.nodes.keys()].sort()).toEqual(["early", "s1", "s2"]);
+    expect(r.nodes.get("early")?.citation_count).toBe(count);
+    expect(r.nodes.get("early")?.citation_count_source).toBe(source);
+  });
+
   it("compares every author, not the five a node keeps", async () => {
     const other = { ...late, authors: [...TEAM.slice(0, 7), { name: "Samy Bengio" }] };
     const r = await run({ s1: [early], s2: [other] });
@@ -300,8 +314,14 @@ describe("influential classics: a republication never comes back as a node (#108
     doi: p.externalIds.DOI,
   });
 
-  /** `inGraph` is a node, nine of 30 others cite `candidate`. */
-  async function run(inGraph: ThemePaper, candidate: ThemePaper) {
+  /** `inGraph` is a node (if any); nine of 30 others cite the first
+   * candidate, ten the next, so a later argument is judged earlier. `z` =
+   * embedding scores by id (none = the title decides). */
+  async function run(
+    inGraph: ThemePaper | null,
+    candidates: ThemePaper[],
+    z: Record<string, number> | null = null,
+  ) {
     const others = Array.from({ length: 30 }, (_, i) =>
       graphNode({
         ...neurips,
@@ -311,9 +331,13 @@ describe("influential classics: a republication never comes back as a node (#108
         externalIds: {},
       }),
     );
-    const nodes = new Map([graphNode(inGraph), ...others].map((n) => [n.id, n]));
+    const nodes = new Map(
+      [...(inGraph ? [graphNode(inGraph)] : []), ...others].map((n) => [n.id, n]),
+    );
     const tally: OutsideReferenceTally = new Map();
-    for (let i = 0; i < 9; i += 1) recordOutsideReference(tally, candidate, `n${i}`);
+    candidates.forEach((c, k) => {
+      for (let i = 0; i < 9 + k; i += 1) recordOutsideReference(tally, c, `n${i}`);
+    });
     const logs: string[] = [];
     await addInfluentialClassics(
       nodes as unknown as Parameters<typeof addInfluentialClassics>[0],
@@ -321,29 +345,61 @@ describe("influential classics: a republication never comes back as a node (#108
       {
         tally,
         scope: new TopicScope("Generative Adversarial Networks", []),
-        relevance: null,
+        relevance: z && ({ ensure: async () => {}, z: (id: string) => z[id] ?? null } as never),
         maxSeedCite: 1000,
         admissions: new Map<string, NodeAdmission>(),
         currentYear: 2027,
         provider: null,
         strictMode: "off",
-        authorsById: new Map([[inGraph.paperId, inGraph.authors]]),
+        authorsById: new Map(inGraph ? [[inGraph.paperId, inGraph.authors]] : []),
         logger: { warn: () => {}, info: (m: string) => logs.push(m) },
       },
     );
-    return { has: nodes.has(candidate.paperId), log: logs.join("\n") };
+    const has = candidates.filter((c) => nodes.has(c.paperId)).map((c) => c.paperId);
+    return { has, log: logs.join("\n") };
   }
 
   it("the later record of a node is left out, with the rule logged", async () => {
-    const r = await run(neurips, cacm);
-    expect(r.has).toBe(false);
+    const r = await run(neurips, [cacm]);
+    expect(r.has).toEqual([]);
     expect(r.log).toContain(`is another record of ${neurips.paperId}`);
     expect(r.log).toContain(RULE);
   });
 
   it("another team's paper of the same title is admitted", async () => {
     const authors = [...TEAM.slice(0, 7), { name: "Samy Bengio" }];
-    expect((await run(neurips, { ...cacm, authors })).has).toBe(true);
+    expect((await run(neurips, [{ ...cacm, authors }])).has).toEqual([cacm.paperId]);
+  });
+
+  // Both records are classics of one run; neither is a node before it.
+  it("two classics, the earlier record judged first: eight authors compared", async () => {
+    const r = await run(null, [cacm, neurips]);
+    expect(r.has).toEqual([neurips.paperId]);
+    expect(r.log).toContain(`${cacm.paperId} is another record of ${neurips.paperId}`);
+  });
+
+  it("two classics, the later record cited more: the earlier one is the node", async () => {
+    const r = await run(null, [neurips, cacm]);
+    expect(r.has).toEqual([neurips.paperId]);
+    expect(r.log).toContain(`${cacm.paperId} is another record of ${neurips.paperId}`);
+  });
+
+  it("the gate keeps the earlier record out: the later one still enters", async () => {
+    const z = { [neurips.paperId]: -50, [cacm.paperId]: 50 };
+    for (const both of [
+      [neurips, cacm],
+      [cacm, neurips],
+    ])
+      expect((await run(null, both, z)).has).toEqual([cacm.paperId]);
+  });
+
+  it("two classics of one title whose sixth-or-later author differs are both nodes", async () => {
+    const other = { ...cacm, authors: [...TEAM.slice(0, 7), { name: "Samy Bengio" }] };
+    for (const both of [
+      [neurips, other],
+      [other, neurips],
+    ])
+      expect((await run(null, both)).has).toEqual(both.map((p) => p.paperId));
   });
 });
 
