@@ -1083,7 +1083,13 @@ function foldReprints(ctx: {
   }
   for (const { survivor, merged } of folds) {
     const [to, from] = [nodes.get(survivor)!, nodes.get(merged)!];
-    to.citation_count = Math.max(Number(to.citation_count) || 0, Number(from.citation_count) || 0);
+    const [own, later] = [Number(to.citation_count) || 0, Number(from.citation_count) || 0];
+    to.citation_count = Math.max(own, later);
+    // The source belongs to the count that is shown (absent = OpenAlex).
+    if (later > own) {
+      if (from.citation_count_source === undefined) delete to.citation_count_source;
+      else to.citation_count_source = from.citation_count_source;
+    }
     nodes.delete(merged);
     const before = edges.length;
     edges.splice(0, before, ...edges.filter((e) => e.src !== merged && e.dst !== merged));
@@ -1661,6 +1667,21 @@ function cappedArxivHtml(
   return view;
 }
 
+/** #1081: the same candidates, with the earlier version of a republished
+ * work moved in front of the later one. A later record is left out only when
+ * the earlier one is a node, so the earlier one is judged first; when the gate
+ * keeps it out, the later one can still enter. */
+function earlierVersionFirst(candidates: readonly ClassicCandidate[]): ClassicCandidate[] {
+  const papers = new Map(candidates.map((c) => [c.paper.paperId, c.paper]));
+  const out = [...candidates];
+  const at = (id: string) => out.findIndex((c) => c.paper.paperId === id);
+  for (const { survivor, merged } of findReprintFolds(papers, new Set()).folds) {
+    const [from, to] = [at(survivor), at(merged)];
+    if (from > to) out.splice(to, 0, ...out.splice(from, 1));
+  }
+  return out;
+}
+
 /**
  * R2-77 (#674): admit the field's influential classics that the #209
  * citation ceiling kept out (see `influentialClassics.ts` for the
@@ -1742,7 +1763,10 @@ export async function addInfluentialClassics(
     for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
     if (relevance !== null) await relevance.ensure(candidates.map((c) => c.paper));
     const existing = new Set(edges.map((e) => `${e.src}\u0000${e.dst}`));
-    for (const { paper, citers } of candidates) {
+    // #1081: every author of each node, the classics admitted below included
+    // (a node keeps five; the republication rule compares all of them).
+    const authorsById = new Map(options.authorsById ?? []);
+    for (const { paper, citers } of earlierVersionFirst(candidates)) {
       const id = paper.paperId;
       if (nodes.has(id)) continue;
       const refs = citers.length;
@@ -1762,7 +1786,7 @@ export async function addInfluentialClassics(
       const original = [...nodes].find(
         ([nid, n]) =>
           Number(n.year) < Number(paper.year) &&
-          isReprintPair({ ...n, authors: options.authorsById?.get(nid) ?? n.authors }, paper),
+          isReprintPair({ ...n, authors: authorsById.get(nid) ?? n.authors }, paper),
       );
       if (original !== undefined) {
         options.logger?.info?.(
@@ -1789,6 +1813,7 @@ export async function addInfluentialClassics(
       }
       nodes.set(id, toThemeNode(paper, { trending: isTrending(paper, options.currentYear) }));
       titles.register(id, paper);
+      authorsById.set(id, paper.authors);
       // #676: the walk below reads this classic's S2 reference list; queue
       // it now (a later pass) so the read-ahead can fetch it in the arXiv
       // waits of the citing-node pairs. A no-op when the read-ahead is off
