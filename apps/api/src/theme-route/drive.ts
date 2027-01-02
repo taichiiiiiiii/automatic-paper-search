@@ -273,7 +273,9 @@ export function createBuild(
       if (last === "unavailable") alone = false;
       await step.sleep(`${name}-wait`, POLL_MS);
     }
-    return handOver(last === "busy" || last === "daily_limit" ? "slot_busy" : "start_failed", last);
+    // #1194: a full month is no fault: it must not open the breaker either.
+    const full = last === "busy" || last === "daily_limit" || last === "cost_ceiling";
+    return handOver(full ? "slot_busy" : "start_failed", last);
   };
 
   const waitForPair = async (

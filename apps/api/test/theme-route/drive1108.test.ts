@@ -214,6 +214,18 @@ describe("start and stop are repeated until settled", () => {
     await clean();
   });
 
+  it("#1194: the month's cost ceiling hands over like a full day, which the breaker ignores", async () => {
+    await w.take(1);
+    w.a.startErrors = ["cost_ceiling"];
+    expect(await w.drive(engine)).toMatchObject({
+      outcome: "would_hand_over",
+      reason: "slot_busy",
+      detail: "cost_ceiling",
+    });
+    expect([w.a.starts, w.v.starts]).toEqual([[], []]);
+    await clean();
+  });
+
   it("V never starts: A is stopped before the row closes", async () => {
     await w.take(1);
     w.v.startErrors = Array(40).fill("starting");

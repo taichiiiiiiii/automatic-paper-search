@@ -59,6 +59,8 @@ const ROUTED_INSTANCES = {
 } as const satisfies Record<string, { a: PipelineInstance; v: PipelineInstance }>;
 /** The one line to change to go back: `"standard"`. */
 export const ROUTED_SIZES: keyof typeof ROUTED_INSTANCES = "4gib";
+/** #1194: V's cost is held when A starts. */
+export const ROUTED_VERIFY_INSTANCE: PipelineInstance = ROUTED_INSTANCES[ROUTED_SIZES].v;
 /** theme-on-demand.yml's quick generate step after `--theme` (a test pins them equal). */
 export const ROUTED_THEME_ARGS = [
   "--depth",
@@ -405,6 +407,8 @@ export type RoutedError =
    * Retryable only with `a_started`: V's slot may still come free for A. */
   | "busy"
   | "daily_limit"
+  /** #1194: the month's cost ceiling (only with COST_PERMIT `enforce`). */
+  | "cost_ceiling"
   | "request_mismatch"
   | "request_stopped"
   /** Counted over 30 minutes ago (ROUTED_REQUEST_TTL_MS): use a new request. */
@@ -443,7 +447,7 @@ export interface RoutedStarted {
 type FailureExtra = Partial<Omit<RoutedFailure, "ok" | "error" | "image_commit">>;
 
 /** Slot refusals before the runId was consumed that a later call may not meet. */
-const RETRYABLE_REASONS: readonly string[] = ["shadow_check_failed"];
+const RETRYABLE_REASONS: readonly string[] = ["shadow_check_failed", "cost_permit_unavailable"];
 /** The ledger's refusals, passed on as they are. */
 const CLAIM_ERRORS: readonly string[] = [
   "daily_limit",
@@ -486,6 +490,7 @@ export async function startRoutedPair(
     if (BUSY_REASONS.includes(reason))
       return fail("busy", { slot, retryable: extra.a_started === true, ...extra });
     if (reason === "starting") return fail("starting", { retryable: true, slot, ...extra });
+    if (reason === "cost_ceiling") return fail("cost_ceiling", { slot, ...extra });
     if (CLAIM_ERRORS.includes(reason)) return fail(reason as RoutedClaimError, extra);
     return fail(who === "a" ? "a_not_started" : "v_not_started", {
       reason,

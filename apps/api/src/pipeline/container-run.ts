@@ -439,7 +439,7 @@ export function tombstonesToPrune(
 class StartStepTimeout extends Error {}
 
 /** Settles like `p`, or rejects with {@link StartStepTimeout} after `ms`. */
-function withStepTimeout<T>(p: Promise<T>, ms: number, step: string): Promise<T> {
+export function withStepTimeout<T>(p: Promise<T>, ms: number, step: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new StartStepTimeout(`${step} took over ${ms} ms`)), ms);
@@ -536,6 +536,7 @@ export type StartResult =
       body: { ok: false; error: "booting"; retryAfter: number };
     }
   | { status: 422; body: { ok: false; error: "snapshot_invalid" | "verify_source_invalid" } }
+  | PermitRefusal
   | {
       status: 503;
       body: {
@@ -551,6 +552,28 @@ export type StartResult =
           | "verify_check_failed";
       };
     };
+
+/** #1194: why the cost permit stops a start. */
+export type PermitRefusal =
+  | { status: 429; body: { ok: false; error: "cost_ceiling" } }
+  | { status: 503; body: { ok: false; error: "cost_permit_unavailable" } };
+
+/** #1194: the start's side of the cost permit (cost-permit.ts SlotPermits). Only
+ * `take` can stop a start; nothing here throws. */
+export interface StartPermit {
+  /** `prior` is the slot's record, which this start replaces. */
+  take(
+    spec: PipelineRunSpec,
+    ceilingMs: number,
+    prior: PipelineRunRecord | null,
+  ): Promise<PermitRefusal | null>;
+  /** Called just before the Container is launched. */
+  launched(startedAt: number): void;
+  /** The start failed: no Container of this run exists. */
+  released(): void;
+  /** The run's end was recorded. */
+  ended(): void;
+}
 
 /** #1044: the start's answer to a verify source it refused (nothing written). */
 function verifyRefusal(error: VerifySourceError): StartResult {
@@ -573,6 +596,8 @@ export async function startPipelineRun(
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     /** #901: default {@link PIPELINE_START_STEP_TIMEOUT_MS} (tests shorten it). */
     stepTimeoutMs?: number;
+    /** #1194: absent only while the switch is off. */
+    permit?: StartPermit;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -600,10 +625,11 @@ async function startLocked(
     log?: (line: string) => void;
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     stepTimeoutMs?: number;
+    permit?: StartPermit;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
-  const { container, store, env } = deps;
+  const { container, store, env, permit } = deps;
   const stepMs = deps.stepTimeoutMs ?? PIPELINE_START_STEP_TIMEOUT_MS;
   // #901: how long each phase took (logged with the start line), so the
   // next slow start names its slow phase.
@@ -740,6 +766,14 @@ async function startLocked(
             gate: spec.gate !== undefined && !isCandidateGate(spec.gate),
           });
   phase("checks");
+  // #1194: the last check, and before the runId is consumed, so the same request
+  // can come again. (A routed pair was counted for the day before this.)
+  if (permit !== undefined) {
+    const worst = runCeiling({ startedAt: 0, gate: spec.gate, routed: spec.routed });
+    const refusal = await permit.take(spec, worst, prior);
+    if (refusal !== null) return refusal;
+    phase("permit");
+  }
   // #906: from here on this attempt may leave intercepts bound to its
   // runId (a timed-out registration's in-flight call, a start() rollback):
   // the runId is consumed, so a retry must use a fresh one and a late
@@ -755,6 +789,7 @@ async function startLocked(
   } catch (error) {
     // #904 review: a late answer must not resume the registration.
     abandon.abort();
+    permit?.released();
     // Nothing is written yet and no Container runs: the operator retries.
     deps.log?.(
       `pipeline: run ${spec.runId} not started: intercept registration failed (${error instanceof Error ? error.message : String(error)})`,
@@ -768,6 +803,7 @@ async function startLocked(
   // failure after start() used to leave one running with no alarm). A
   // start() that throws rolls both back.
   const previous = await store.get();
+  permit?.launched(startedAt);
   await store.put({
     runId: spec.runId,
     lane: spec.lane,
@@ -794,6 +830,7 @@ async function startLocked(
       labels: { run: spec.runId.slice(0, 64), lane: spec.lane },
     });
   } catch {
+    permit?.released();
     if (previous === null) {
       await store.deleteAlarm();
       await store.clear();
@@ -833,6 +870,7 @@ async function startLocked(
       await store.put({ ...cur, endedAt: deps.now(), outcome, exitCode });
       await deleteAlarmIfRun(store, spec.runId);
     }
+    permit?.ended();
   };
   const afterStart = (step: string, error: unknown) =>
     deps.log?.(

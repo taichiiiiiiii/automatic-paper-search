@@ -9,6 +9,8 @@
 // `fresh?slug=` shows and `fresh_drop {slug}` ends, at once and for good, what
 // readers get of a theme before the site has it (#1158, lib/theme-fresh.ts). Both
 // work whatever the switch says and without the ledger.
+// `cost` shows the pipeline Worker's cost permit: its switch and the month's numbers
+// (#1194, pipeline/cost-permit.ts). It changes nothing.
 //
 // Gates, in order (each fails closed), with the Publisher's operator token (no
 // new secret):
@@ -58,14 +60,16 @@ type OperatorOp = (typeof OPERATOR_ROUTE_OPS)[number];
 export const PAT_CHECK = "pat_check";
 export const FRESH = "fresh";
 export const FRESH_DROP = "fresh_drop";
-const OTHER_OPS: readonly string[] = [PAT_CHECK, FRESH, FRESH_DROP];
-const READS: readonly string[] = ["state", FRESH];
+export const COST = "cost";
+const OTHER_OPS: readonly string[] = [PAT_CHECK, FRESH, FRESH_DROP, COST];
+const READS: readonly string[] = ["state", FRESH, COST];
 
 export interface ThemeRouteDeps {
   themeRoute?: (env: Env) => ThemeRouteBackend;
   /** Why the test run does not release the version; null = it does. */
   releaseProblem?: (env: Env, version: HeldVersion, runId: number) => Promise<string | null>;
   patCheck?: (env: Env, startTests: boolean) => Promise<PatCheck>;
+  costPermit?: (env: Env) => Promise<{ ok: boolean }>;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -108,6 +112,7 @@ export function createThemeRouteHandler(
     if (op === PAT_CHECK) return patCheck(body, env);
     if (op === FRESH) return freshState(new URL(request.url).searchParams.get("slug"), env);
     if (op === FRESH_DROP) return freshDrop(body, env);
+    if (op === COST) return cost(env);
     try {
       if (!deps.themeRoute) throw new TypeError("no route ledger");
       const ledger = deps.themeRoute(env);
@@ -118,6 +123,17 @@ export function createThemeRouteHandler(
       return reply({ ok: false, error: "ledger_unavailable" }, 503);
     }
   };
+
+  async function cost(env: Env): Promise<Response> {
+    try {
+      if (!deps.costPermit) throw new TypeError("no pipeline");
+      const answer = await deps.costPermit(env);
+      return reply({ ...answer }, answer.ok ? 200 : 503);
+    } catch {
+      // A pipeline Worker from before #1194 has no such method.
+      return reply({ ok: false, error: "cost_unavailable" }, 503);
+    }
+  }
 
   async function patCheck(body: Record<string, unknown>, env: Env): Promise<Response> {
     const keys = Object.keys(body);

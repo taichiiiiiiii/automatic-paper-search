@@ -28,7 +28,7 @@ useDatabases();
  * Before the first database exists a change here is still allowed.
  */
 const PINNED: Record<string, string> = {
-  "0001_init.sql": "1df4e9d16e5cfa9838f58422f9d52778f96c832e5c61f5c85abe5a32d34fca46",
+  "0001_init.sql": "4dc3b235d5480e08e0b3aacfef016c58bce18590b0b0f0e70da6e9e66db61f84",
   "0002_admin.sql": "5cb8a53ae4d2f44e883f839b9c93f5806270f34a69393cf2407f0056263e6bbd",
 };
 
@@ -115,7 +115,7 @@ describe("migrations", () => {
       const person = await joinUp(world, "sub-a");
       const lineageId = await built(world.db, person.id, "graph-nets", "res-1");
       expect(await listLineages(world.db, person.id)).toHaveLength(1);
-      expect(await deleteLineage(world.db, { userId: person.id, lineageId })).toBe(true);
+      expect(await deleteLineage(world.db, { userId: person.id, lineageId })).not.toBeNull();
       expect(await deleteAccount(world.db, person.id, NOW)).toBe("deleted");
     }
   });

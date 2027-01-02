@@ -23,3 +23,6 @@ apps/web/.next
 data/*
 !data/config
 data/config/.env*
+# Not used by the pipeline, and not in pnpm-lock.yaml: with it, the install inside
+# the image rewrites the lockfile and every gate run ends as code_drift.
+apps/accounts
