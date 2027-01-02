@@ -29,7 +29,7 @@ useDatabases();
 
 async function failed(db: Parameters<typeof asked>[0], userId: string, themeKey: string) {
   const requestId = await asked(db, userId, themeKey);
-  const buildId = `b-${requestId}`;
+  const buildId = crypto.randomUUID();
   await startBuild(db, { requestId, buildId, now: NOW });
   await failBuild(db, { buildId, reason: "checks_failed", now: NOW });
   return { requestId, buildId };
@@ -44,7 +44,48 @@ describe("counting a request", () => {
     expect(await sql(world.db, "SELECT id, state, month, subject_hash FROM charges")).toEqual([
       { id, state: "held", month: MONTH, subject_hash: a.hash },
     ]);
-    expect((await listRequests(world.db, a.id)).map((r) => r.id)).toEqual([id]);
+    expect((await listRequests(world.db, a.id)).map((r) => r.requestId)).toEqual([id]);
+  });
+
+  it("a build number made from the request's number is refused, and nothing starts", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const requestId = await asked(db, a.id, "graph-nets");
+    const bare = requestId.replace("private-", "");
+    for (const buildId of [requestId, `b-${requestId}`, bare, `results/${bare}/x`]) {
+      await expect(startBuild(db, { requestId, buildId, now: NOW }), buildId).rejects.toThrow(
+        /CHECK/,
+      );
+    }
+    expect(await sql(db, "SELECT state, build_id FROM requests")).toEqual([
+      { state: "waiting", build_id: null },
+    ]);
+    expect(await chargeStates(db)).toEqual(["held"]);
+    expect(await startBuild(db, { requestId, buildId: crypto.randomUUID(), now: NOW })).toBe(true);
+  });
+
+  it("the list keeps the charge's number apart from what the browser gets", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const made = await ask(db, a.id, "graph-nets");
+    if (made.status !== "created") throw new Error(made.reason);
+    const { requestId, lineageId } = made;
+    const list = await listRequests(db, a.id);
+    expect(list).toEqual([
+      {
+        view: {
+          id: lineageId,
+          title: "graph nets",
+          requestedAt: NOW,
+          state: "waiting",
+          reason: null,
+        },
+        requestId,
+      },
+    ]);
+    expect(JSON.stringify(list.map((r) => r.view))).not.toContain(requestId);
   });
 
   it("20 requests at once: one passes, and nothing is left of the others", async () => {
@@ -69,7 +110,9 @@ describe("counting a request", () => {
       db.batch([
         db.prepare("INSERT INTO charges VALUES ('c2','google','h',1,'2027-01','build','held',1,1)"),
         db
-          .prepare("INSERT INTO requests VALUES ('c2',?,NULL,'speech','speech','waiting',NULL,1,1)")
+          .prepare(
+            "INSERT INTO requests VALUES ('c2','l2',?,NULL,'speech','speech','waiting',NULL,1,1)",
+          )
           .bind(a.id),
       ]),
     ).rejects.toThrow(/UNIQUE/);
@@ -84,7 +127,7 @@ describe("counting a request", () => {
       await Promise.all([ask(db, a.id, `x-${i}`), ask(db, a.id, `y-${i}`)]);
       const open = await sql<{ id: string }>(db, "SELECT id FROM requests WHERE state = 'waiting'");
       for (const { id } of open) {
-        await startBuild(db, { requestId: id, buildId: id, now: NOW });
+        await startBuild(db, { requestId: id, buildId: `b-${i}`, now: NOW });
         await cancelRequest(db, { userId: a.id, requestId: id, now: NOW });
       }
     }
@@ -223,7 +266,7 @@ describe("giving a count back", () => {
     expect([theirs, missing]).toEqual([null, null]);
     expect(await chargeStates(db)).toEqual(["held"]);
     expect(await listRequests(db, b.id)).toEqual([]);
-    expect((await listRequests(db, a.id))[0]?.state).toBe("waiting");
+    expect((await listRequests(db, a.id))[0]?.view.state).toBe("waiting");
   });
 
   it("the same failure twice, and a cancel after it, give back once", async () => {

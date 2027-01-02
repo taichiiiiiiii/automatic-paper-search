@@ -34,7 +34,7 @@ describe("only the owner", () => {
     const before = await dump(db);
     for (const id of [lineageId, "no-such-id"]) {
       expect(await openLineage(db, { userId: b.id, lineageId: id })).toBeNull();
-      expect(await deleteLineage(db, { userId: b.id, lineageId: id })).toBe(false);
+      expect(await deleteLineage(db, { userId: b.id, lineageId: id })).toBeNull();
       expect(await cancelRequest(db, { userId: b.id, requestId: id, now: NOW })).toBeNull();
     }
     expect((await listLineages(db, b.id)).map((l) => l.title)).toEqual(["speech"]);
@@ -43,10 +43,34 @@ describe("only the owner", () => {
     expect((await openLineage(db, { userId: a.id, lineageId }))?.view.title).toBe("graph nets");
   });
 
+  it.each(["OFF", "ON"])(
+    "no statement moves a lineage to another account, recursive_triggers %s",
+    async (mode) => {
+      const world = await newWorld();
+      const { db } = world;
+      const a = await join(world, "sub-a");
+      const b = await join(world, "sub-b");
+      const id = await built(db, a.id, "graph-nets", "res-1");
+      const own = await built(db, b.id, "speech", "res-2");
+      const before = await dump(db);
+      const values = `VALUES ('${id}', '${b.id}', 'res-2', 'T', 1)`;
+      for (const text of [
+        `INSERT OR REPLACE INTO lineages ${values}`,
+        `INSERT INTO lineages ${values} ON CONFLICT (id) DO UPDATE SET user_id = excluded.user_id`,
+        `UPDATE lineages SET user_id = '${b.id}' WHERE id = '${id}'`,
+        `UPDATE OR REPLACE lineages SET id = '${id}' WHERE id = '${own}'`,
+      ]) {
+        const run = db.batch([db.prepare(`PRAGMA recursive_triggers = ${mode}`), db.prepare(text)]);
+        await expect(run, text).rejects.toThrow(/lineage_owner_is_fixed/);
+      }
+      expect(await dump(db)).toEqual(before);
+    },
+  );
+
   it("every statement of lineages.ts has the owner's condition", () => {
     const text = readFileSync(path(ACCOUNTS_ROOT, "src/lineages.ts"), "utf8");
     const statements = text.match(/(["`])(?:SELECT|UPDATE|DELETE|INSERT)[\s\S]*?\1/g) ?? [];
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(7);
     for (const s of statements) expect(s).toMatch(/\buser_id = :userId\b/);
   });
 
@@ -196,7 +220,7 @@ describe("removal requests", () => {
     await block(db, "author:A1", "quote");
     const result = resultFor("graph-nets", "res-1");
     expect(await finishBuild(db, { buildId: "b", result, now: NOW })).toBe("blocked");
-    expect((await listRequests(db, a.id))[0]?.state).toBe("building");
+    expect((await listRequests(db, a.id))[0]?.view.state).toBe("building");
     await block(db, "paper:gone", "all");
     const kept = { ...result, items: ["paper:gone"], blocksSeen: 99 };
     expect(await finishBuild(db, { buildId: "b", result: kept, now: NOW })).toBe("blocked");
