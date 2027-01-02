@@ -157,8 +157,7 @@ export async function finishBuild(
          FROM requests w
          WHERE w.id IN (${waiting}) AND ${saved}
            AND NOT EXISTS (SELECT 1 FROM lineages l
-             WHERE l.user_id = w.user_id
-               AND (l.id = w.lineage_id OR l.result_id = :resultId))`,
+             WHERE l.user_id = w.user_id AND l.result_id = :resultId)`,
         { ...at, now },
       ),
       q(
