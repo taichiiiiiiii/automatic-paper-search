@@ -586,7 +586,7 @@ describe.each(["network", "session_expired"] as const)("an action failing with %
     fireEvent.click(button("Google で確かめて進む"));
     if (method === "deleteAccount") {
       await says("Google で確かめました");
-      fireEvent.click(screen.getByRole("button", { name: "アカウントを消す" }));
+      fireEvent.click(await screen.findByRole("button", { name: "アカウントを消す" }));
     }
     await check();
   });
@@ -870,7 +870,7 @@ describe("account actions run once", () => {
     fireEvent.click(button("アカウントを消す…"));
     fireEvent.click(button("Google で確かめて進む"));
     await says("Google で確かめました");
-    fireEvent.click(screen.getByRole("button", { name: "アカウントを消す" }));
+    fireEvent.click(await screen.findByRole("button", { name: "アカウントを消す" }));
     await says("管理者のアカウントは、ここからは消せません。");
   });
 });
@@ -1020,7 +1020,7 @@ describe("account and sign-out", () => {
     fireEvent.click(button("Google で確かめて進む"));
     await says("Google で確かめました");
     expect(destroy).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "アカウントを消す" }));
+    fireEvent.click(await screen.findByRole("button", { name: "アカウントを消す" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/login/"));
     expect(sessionStorage.getItem("pp-account-notice")).toBe("account_deleted");
   });
