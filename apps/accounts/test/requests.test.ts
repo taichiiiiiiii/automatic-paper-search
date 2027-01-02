@@ -155,6 +155,67 @@ describe("counting a request", () => {
     expect((await ask(db, other.id, "fourth")).status).toBe("created");
   });
 
+  it("30 requests a month, given back or not; the 31st is refused, also after signing up again", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    // Every way a count comes back: cancelled, refused by the ledger, failed.
+    for (let i = 0; i < 29; i++) {
+      if (i < 2) {
+        await failed(db, a.id, `t-${i}`);
+        continue;
+      }
+      const requestId = await asked(db, a.id, `t-${i}`);
+      if (i % 2) await withdrawRequest(db, requestId, NOW);
+      else await cancelRequest(db, { userId: a.id, requestId, now: NOW });
+    }
+    expect((await readAllowance(db, a.id, NOW))?.used).toBe(0);
+    // One is left, and 20 ask for it at once.
+    const last = await Promise.all(Array.from({ length: 20 }, (_, i) => ask(db, a.id, `l-${i}`)));
+    const [made] = last.filter((r) => r.status === "created");
+    expect(last.filter((r) => r.status === "created")).toHaveLength(1);
+    if (made?.status === "created") await withdrawRequest(db, made.requestId, NOW);
+    const refused = {
+      status: "refused",
+      reason: "user_month_attempts",
+      opensAt: nextMonthStart(NOW),
+    };
+    expect(await ask(db, a.id, "again")).toEqual(refused);
+    await deleteAccount(db, a.id, NOW);
+    const back = await join(world, "sub-a");
+    expect(await ask(db, back.id, "again")).toEqual(refused);
+    expect(await count(db, "charges")).toBe(30);
+    // Nobody else's, and only this month's.
+    const other = await join(world, "sub-b");
+    expect((await ask(db, other.id, "again")).status).toBe("created");
+    const next = await ask(db, back.id, "again", { now: nextMonthStart(NOW) });
+    expect(next.status).toBe("created");
+  });
+
+  it("instant answers are not requests, and the limit of 3 is named first", async () => {
+    const world = await newWorld();
+    const { db } = world;
+    const a = await join(world, "sub-a");
+    const rows = (kind: string, state: string, n: number) =>
+      sql(
+        db,
+        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ${n})
+         INSERT INTO charges SELECT ? || i, 'google', ?, 1, ?, ?, ?, 1, 1 FROM k`,
+        `${kind}-${state}-`,
+        a.hash,
+        MONTH,
+        kind,
+        state,
+      );
+    await rows("reuse", "spent", 30);
+    await rows("build", "released", 29);
+    await asked(db, a.id, "one");
+    await sql(db, "DELETE FROM requests");
+    expect(await ask(db, a.id, "two")).toMatchObject({ reason: "user_month_attempts" });
+    await rows("build", "spent", 3);
+    expect(await ask(db, a.id, "two")).toMatchObject({ reason: "user_month_limit" });
+  });
+
   it("a personal limit wins over the default, and 0 refuses", async () => {
     const world = await newWorld();
     const { db } = world;

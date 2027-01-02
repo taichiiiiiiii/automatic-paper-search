@@ -34,6 +34,10 @@ export const PRIVATE_REQUEST_RE =
 export const PRIVATE_MONTH_MAX = 15;
 /** Whole service, UTC day. */
 export const PRIVATE_DAY_MAX = 10;
+/** Requests that reach the cost step, per UTC day, given back or not. Each leaves a row
+ * in the month's cost ledger for good; that ledger is the public path's too, and a full
+ * one starts nothing more until the next month. At 50 a day it gets 1,550 of its 5,000. */
+export const PRIVATE_DAY_ATTEMPTS_MAX = 50;
 /** Nobody asked about an open request for this long: its driver is gone. */
 export const PRIVATE_SILENT_MS = 10 * 60_000;
 /** Visitors and rehearsals start at most 10 pairs a day, so a turn comes long before
@@ -143,6 +147,8 @@ export interface PrivateStorage {
 
 const ROW = "row:";
 const DAY = "day";
+/** Like DAY, and never counted down. */
+const ATTEMPTS = "attempts";
 const BREAKER = "breaker";
 
 interface OpenRow {
@@ -296,6 +302,7 @@ export class PrivateRules {
       };
       this.write(id, made);
       deps.storage.kv.put(DAY, { day: made.day, count: this.today(now) + 1 });
+      deps.storage.kv.put(ATTEMPTS, { day: made.day, count: this.attempts(now) + 1 });
       return made;
     });
     if ("ok" in first) return first;
@@ -329,7 +336,9 @@ export class PrivateRules {
     if (!isCount(cap) || cap > PRIVATE_MONTH_MAX) return "unavailable";
     if (this.breaker().open) return "paused";
     if (this.used(iso(now).slice(0, 7)) >= cap) return "month_full";
-    return this.today(now) >= PRIVATE_DAY_MAX ? "day_full" : null;
+    const full =
+      this.today(now) >= PRIVATE_DAY_MAX || this.attempts(now) >= PRIVATE_DAY_ATTEMPTS_MAX;
+    return full ? "day_full" : null;
   }
 
   // ---- the driver ----
@@ -605,6 +614,8 @@ export class PrivateRules {
       month_max: PRIVATE_MONTH_MAX,
       today: this.today(now),
       day_max: PRIVATE_DAY_MAX,
+      attempts_today: this.attempts(now),
+      attempts_max: PRIVATE_DAY_ATTEMPTS_MAX,
       breaker: this.breaker(),
       open: this.rows().flatMap(([request_id, r]) =>
         r.state === "ended"
@@ -720,12 +731,17 @@ export class PrivateRules {
     return this.rows().filter(([, r]) => r.month === month && (r.state === "ended" ? r.used : true))
       .length;
   }
-  /** Unreadable counts as full until the day ends. */
   private today(now: number): number {
-    const raw = this.deps.storage.kv.get(DAY);
+    return this.ofDay(DAY, now, PRIVATE_DAY_MAX);
+  }
+  private attempts(now: number): number {
+    return this.ofDay(ATTEMPTS, now, PRIVATE_DAY_ATTEMPTS_MAX);
+  }
+  /** Unreadable counts as full. */
+  private ofDay(key: string, now: number, full: number): number {
+    const raw = this.deps.storage.kv.get(key);
     if (raw === undefined) return 0;
-    if (!isObject(raw) || typeof raw.day !== "string" || !isCount(raw.count))
-      return PRIVATE_DAY_MAX;
+    if (!isObject(raw) || typeof raw.day !== "string" || !isCount(raw.count)) return full;
     return raw.day === iso(now).slice(0, 10) ? raw.count : 0;
   }
   private breaker(): Breaker {
