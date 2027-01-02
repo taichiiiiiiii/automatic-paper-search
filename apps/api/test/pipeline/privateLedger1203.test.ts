@@ -31,9 +31,10 @@ import {
 import { PRIVATE_HOLD_MS, privatePair } from "../../src/pipeline/private-pair.js";
 import { routedSpecs } from "../../src/pipeline/routed-runs.js";
 import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
+import { parseJsonc } from "../helpers/jsonc.js";
 import { createWorld } from "../theme-route/world.js";
 import { privateId, privateWorld, SHA, THEME } from "./private-world.js";
-import { MIN, memory, T0, view, world } from "./slot-world.js";
+import { ask, fill, MIN, memory, T0, view, world } from "./slot-world.js";
 
 vi.mock("cloudflare:workers", () => {
   class Base {
@@ -351,6 +352,7 @@ describe("#1203: the cost permit", () => {
     for (const mode of [undefined, "off", "record", "Enforce", "enforce\n"]) {
       const p = privateWorld(mode);
       delete (mode === undefined ? p.env : {}).COST_PERMIT;
+      p.evict();
       const asked = vi.spyOn(p.s0.object, "costReserve");
       expect(await p.accept(1), String(mode)).toEqual({ ok: false, error: "cost_not_enforced" });
       expect(asked).not.toHaveBeenCalled();
@@ -361,11 +363,16 @@ describe("#1203: the cost permit", () => {
   it("switched away from `enforce` later: no turn, and a slot starts no private run", async () => {
     const p = privateWorld();
     await p.accept(1);
-    p.env.COST_PERMIT = "record";
+    // A changed secret is a new version of the Worker: the object starts again.
+    const set = (mode: string) => {
+      p.env.COST_PERMIT = mode;
+      p.evict();
+    };
+    set("record");
     expect(await p.turn(1)).toEqual({ ok: true, go: false, why: "paused" });
-    p.env.COST_PERMIT = "enforce";
+    set("enforce");
     await p.turn(1);
-    p.env.COST_PERMIT = "record";
+    set("record");
     expect(await p.start(1)).toMatchObject({ ok: false, why: "cost_permit_unavailable" });
     expect(p.s0.starts).toEqual([]);
   });
@@ -383,8 +390,8 @@ describe("#1203: the cost permit", () => {
     await p.accept(1);
     expect(p.rows().at(-1)).toMatchObject({ kind: "private", state: "held" });
     await p.accept(2);
-    expect(await p.accept(3)).toEqual({ ok: false, error: "cost_ceiling" });
-    expect(p.row(3)).toEqual(given("refused", "cost_ceiling"));
+    expect(await p.accept(3)).toEqual({ ok: false, error: "cost_busy" });
+    expect(p.row(3)).toEqual(given("refused", "cost_busy"));
     expect(await p.used()).toBe(2);
     // Accepted work goes on although the month is full, and costs nothing more.
     const full = await p.usd();
@@ -395,6 +402,37 @@ describe("#1203: the cost permit", () => {
     // Two reservations and two runs; the refused one is given back.
     const held = p.rows().filter((row) => row.state === "held");
     expect(held.map((row) => row.kind)).toEqual(Array(4).fill("private"));
+  });
+
+  it("five at once in an empty month: the fifth is told to try again, and fits when one ends", async () => {
+    const p = privateWorld();
+    for (const n of [1, 2, 3, 4]) expect((await p.accept(n)).ok).toBe(true);
+    expect(await p.accept(5)).toEqual({ ok: false, error: "cost_busy" });
+    expect(await p.accept(5)).toEqual({ ok: false, error: "cost_busy" });
+    expect(p.row(5)).toEqual(given("refused", "cost_busy"));
+    expect(await p.used()).toBe(4);
+    await p.building(1);
+    await p.finish(1);
+    // That number is over; the person's next request has a new one.
+    expect((await p.accept(6)).ok).toBe(true);
+  });
+
+  it("`cost_ceiling` only when finished work alone leaves no room; public runs get no new word", () => {
+    const day = "2027-01-10";
+    for (const [below, error] of [
+      [0.1, "cost_ceiling"],
+      [0.5, "cost_busy"],
+    ] as const) {
+      const kv = memory();
+      fill(kv, below);
+      expect(takePermit(kv, privateReserve("a", day), true, T0).ok).toBe(below === 0.5);
+      // Open work does not turn a used up month into a busy one.
+      takePermit(kv, { ...ask("open"), ms: 1 }, true, T0);
+      const no = takePermit(kv, privateReserve("b", day), true, T0);
+      expect(no).toEqual({ ok: false, error });
+      const run = { ...ask("run"), ms: 90 * MIN };
+      expect(takePermit(kv, run, true, T0)).toEqual({ ok: false, error: "cost_ceiling" });
+    }
   });
 
   it("both runs and both of the expansion fit, each once; a fifth or a longer one does not", () => {
@@ -829,22 +867,31 @@ describe("#1203: closed, and out of reach", () => {
     expect(privatePair).toBeTypeOf("function");
   });
 
-  it("no config binds the class, and only the pipeline Worker has it", () => {
-    for (const f of readdirSync(apiRoot).filter((n) => /^wrangler.*\.jsonc$/.test(n))) {
-      const found = bare(text(f)).match(/PrivateLedger/g) ?? [];
-      expect(found, f).toHaveLength(f === "wrangler.pipeline.jsonc" ? 1 : 0);
-    }
-    const sources = readdirSync(join(apiRoot, "src"), { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".ts"))
-      .filter((f) => /private-(ledger|object|pair|switch)\.js/.test(bare(text(join("src", f)))));
-    expect(sources.sort()).toEqual([
+  it("no deploy registers the class: it is in no config, no migration and no Worker", () => {
+    for (const f of readdirSync(apiRoot).filter((n) => /^wrangler.*\.jsonc$/.test(n)))
+      expect(bare(text(f)), f).not.toMatch(/PrivateLedger/);
+    // What is deployed has exactly v1. Design 58 row 5c adds the class, alone.
+    const live = parseJsonc(text("wrangler.pipeline.jsonc")) as Record<string, unknown>;
+    expect(live.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["PipelineContainer"] }]);
+    const users = (module: string) =>
+      readdirSync(join(apiRoot, "src"), { recursive: true, encoding: "utf8" })
+        .filter((f) => f.endsWith(".ts") && bare(text(join("src", f))).includes(`/${module}.js`))
+        .sort();
+    expect(users("private-object")).toEqual([]);
+    expect(users("private-switch")).toEqual(["pipeline/private-object.ts"]);
+    expect(users("private-ledger")).toEqual([
       "pipeline/private-object.ts",
       "pipeline/private-pair.ts",
-      "pipeline/worker.ts",
     ]);
-    expect(bare(text("src/pipeline/worker.ts"))).not.toMatch(
-      /exports\.PrivateLedger|PRIVATE_LEDGER/,
-    );
+    expect(users("private-pair")).toEqual(["pipeline/private-object.ts", "pipeline/worker.ts"]);
+  });
+
+  it("the object keeps the slots and the permit's switch, and none of the Worker's secrets", () => {
+    const p = privateWorld();
+    Object.assign(p.env, { PIPELINE_TOKEN: "secret", EGRESS_GITHUB_TOKEN: "secret" });
+    p.evict();
+    const { env } = p.ledger as unknown as { env: object };
+    expect(env).toEqual({ PIPELINE: p.env.PIPELINE, COST_PERMIT: "enforce" });
   });
 
   it("its code, with everything it imports, has no way to GitHub, the Publisher or an alert", () => {
@@ -867,6 +914,8 @@ describe("#1203: closed, and out of reach", () => {
     for (const f of files.filter((n) => n.includes("private-"))) {
       const src = bare(text(join("src", f)));
       expect(src, f).not.toMatch(/\bfetch\b|github|publisher|dispatch|alert|issue|\bexports\b/i);
+      // The module's own `env` would be the Worker's whole one again.
+      expect(src, f).not.toMatch(/import\s*(\*|\{[^}]*\benv\b)[^;]*["']cloudflare:workers/);
       // No error's own text, and no number, in a line or an answer.
       expect(src, f).not.toMatch(/catch\s*\(|\.message\b|String\(error/);
     }

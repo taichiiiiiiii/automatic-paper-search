@@ -66,6 +66,7 @@ function newLedger() {
   const ledger: Ledger = {
     known: async (ids) => rules.known(ids),
     failed: async (ids) => rules.failed(ids),
+    unused: async (ids) => rules.unused(ids),
   };
   return {
     rules,
@@ -156,6 +157,38 @@ describe("one patrol and one sweep settle both counts, once", () => {
     });
     await withdrawRequest(world.db, id, NOW);
     expect([side.used(), await chargeStates(world.db)]).toEqual([0, ["released"]]);
+  });
+
+  it("cancelled, or the account deleted, between the two starts: nothing ran, both come back", async () => {
+    for (const leave of ["cancel", "delete"]) {
+      const w = await waiting();
+      await w.side.rules.turn({ request_id: w.id });
+      await startBuild(w.db, { requestId: w.id, buildId: w.build, now: NOW });
+      if (leave === "delete") await deleteAccount(w.db, w.person.id, NOW);
+      else await cancelRequest(w.db, { userId: w.person.id, requestId: w.id, now: NOW });
+      // Until the ledger has ended it, a start may still come: nothing is given back.
+      await sweepHeldCharges(w.db, w.side.ledger, LATER);
+      expect(await both(w), leave).toEqual([1, ["spent"]]);
+      await w.side.rules.cancel({ request_id: w.id });
+      expect(await sweepHeldCharges(w.db, w.side.ledger, LATER)).toBe(1);
+      expect(await both(w)).toEqual([0, ["released"]]);
+      expect(await sweepHeldCharges(w.db, w.side.ledger, LATER)).toBe(0);
+    }
+  });
+
+  it("a build that ran is never free: cancelled, failed, finished or unknown to the ledger", async () => {
+    for (const how of ["cancel", "fail", "finish", "forgotten"]) {
+      const w = await building();
+      if (how === "finish")
+        await finishBuild(w.db, { buildId: w.build, result: resultFor("one", "r"), now: NOW });
+      else await cancelRequest(w.db, { userId: w.person.id, requestId: w.id, now: NOW });
+      if (how === "cancel") await w.side.rules.cancel({ request_id: w.id });
+      if (how === "fail") await w.side.rules.fail({ request_id: w.id, reason: "checks_failed" });
+      if (how === "finish") await w.side.rules.finish({ request_id: w.id });
+      const ledger = how === "forgotten" ? newLedger().ledger : w.side.ledger;
+      expect(await sweepHeldCharges(w.db, ledger, LATER), how).toBe(0);
+      expect(await chargeStates(w.db), how).toEqual(["spent"]);
+    }
   });
 
   it("whoever drove a started build is gone: failed on both sides, used in the whole count", async () => {

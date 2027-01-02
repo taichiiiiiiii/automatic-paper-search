@@ -1,5 +1,5 @@
 // #1203 (design 58 §5.4, §7.2, row 5b): the ledger of PRIVATE builds. Rules only;
-// worker.ts runs them in a Durable Object class of their own (PrivateLedger).
+// private-object.ts runs them in a Durable Object class of their own (PrivateLedger).
 //
 // It is not the public ledger (src/lib/route-ledger.ts), whose patrol hands a silent
 // request and its theme name to public GitHub. This one
@@ -78,7 +78,10 @@ export type PrivateRefusal =
   | "paused"
   | "month_full"
   | "day_full"
+  /** The month's money is really used up: full until the next month. */
   | "cost_ceiling"
+  /** Other open work holds the rest of it: there may be room when that ends. */
+  | "cost_busy"
   /** This number has ended, or was cancelled before it arrived. */
   | "closed"
   | "unavailable";
@@ -302,7 +305,7 @@ export class PrivateRules {
     try {
       const held = await deps.cost.reserve(first.build_id, first.day);
       if (held.ok === true) why = null;
-      else if (held.error === "cost_ceiling") why = "cost_ceiling";
+      else if (held.error === "cost_ceiling" || held.error === "cost_busy") why = held.error;
     } catch {
       // It may have been held: `ending` gives it back.
     }
@@ -563,6 +566,17 @@ export class PrivateRules {
       ids.filter((id) => {
         const row = this.read(id);
         return row !== null && (row.state !== "ended" || row.used);
+      }),
+    );
+  }
+
+  /** Which of these numbers ended with nothing launched. Only a row says so: a number
+   * that is not here, or not any more, is not one of them. */
+  unused(ids: readonly string[]): Set<string> {
+    return new Set(
+      ids.filter((id) => {
+        const row = this.read(id);
+        return row?.state === "ended" && !row.used;
       }),
     );
   }

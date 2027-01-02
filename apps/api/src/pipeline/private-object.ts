@@ -2,13 +2,15 @@
 //
 // PrivateLedger is a Durable Object class of its own, not another name of QuotaCounter:
 // that class lives in the production Worker, next to GitHub's token, the Publisher and
-// the public patrol, and answers every ledger operation under any name. This one lives
-// in the pipeline Worker, next to the Container slots and the cost permit, which are
-// all it needs; `PrivateLedgerEnv` is all it is given.
+// the public patrol, and answers every ledger operation under any name. This one is for
+// the pipeline Worker, next to the Container slots and the cost permit, which are all
+// it needs. The runtime hands a Durable Object its Worker's whole env (Pacer, egress
+// and operator secrets); the constructor keeps the two of `PrivateLedgerEnv`.
 //
-// Nothing reaches it yet: no config binds the class, this Worker's own included, and the
-// switch is off (private-switch.ts). The accounts Worker will bind it by script name,
-// as the pipeline Worker binds the production Worker's Pacer (design 58 rows 5c and 6).
+// It is not part of any Worker yet: worker.ts does not export it and no config names
+// it, so no deploy registers the class. Design 58 row 5c does both (runbook,
+// 「非公開の生成の台帳」); the accounts Worker then binds it by script name, as the
+// pipeline Worker binds the production Worker's Pacer.
 
 import { DurableObject } from "cloudflare:workers";
 import type { PipelineEnv } from "./container-env.js";
@@ -48,9 +50,10 @@ export class PrivateLedger extends DurableObject<PrivateLedgerEnv> {
   readonly #log = (line: string) => console.log(line);
 
   constructor(ctx: DurableObjectState, env: PrivateLedgerEnv) {
-    super(ctx, env);
+    const { PIPELINE, COST_PERMIT } = env;
+    super(ctx, { PIPELINE, COST_PERMIT });
     const slot = (name: string) => {
-      const ns = env.PIPELINE;
+      const ns = this.env.PIPELINE;
       if (!ns) throw new TypeError("PIPELINE binding missing");
       return ns.get(ns.idFromName(name)) as unknown as SlotStub;
     };
@@ -63,7 +66,7 @@ export class PrivateLedger extends DurableObject<PrivateLedgerEnv> {
         close: (buildId, day) => money().costReserveClose(buildId, day),
       },
       open: PRIVATE_BUILDS_OPEN,
-      enforced: () => readCostPermit(env).mode === "enforce",
+      enforced: () => readCostPermit(this.env).mode === "enforce",
       now: Date.now,
       buildId: () => crypto.randomUUID(),
       arm: (at) => void ctx.storage.setAlarm(at),
@@ -100,6 +103,9 @@ export class PrivateLedger extends DurableObject<PrivateLedgerEnv> {
   }
   async failed(ids: readonly string[]) {
     return this.#rules.failed(ids);
+  }
+  async unused(ids: readonly string[]) {
+    return this.#rules.unused(ids);
   }
   async state() {
     return this.#rules.state();

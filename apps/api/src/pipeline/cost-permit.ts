@@ -246,6 +246,14 @@ function countedUsd(
   return usd;
 }
 
+/** Without what is only held: open runs, reservations and second runs to come. */
+const finishedRows = (m: CostMonth): CostMonth["rows"] =>
+  Object.fromEntries(
+    Object.entries(m.rows)
+      .filter(([, r]) => r.state !== "held")
+      .map(([id, { follow: _, ...r }]) => [id, r]),
+  );
+
 const validLoad = (l: Load) =>
   [l.ms, l.size?.vcpu, l.size?.memoryMib, l.size?.diskMb].every(
     (n) => Number.isFinite(n) && n >= 0,
@@ -305,7 +313,10 @@ const addRow = (m: CostMonth, id: string, row: PermitRow) => {
   m.rows[id] = row;
 };
 
-export type PermitAnswer = { ok: true } | { ok: false; error: "cost_ceiling" | "permit_closed" };
+export type PermitAnswer =
+  | { ok: true }
+  /** `cost_busy` (#1203, a private lineage only): there is room once open work ends. */
+  | { ok: false; error: "cost_ceiling" | "cost_busy" | "permit_closed" };
 
 /** Holds the worst case. Repeating an ask changes nothing. */
 export function takePermit(
@@ -327,7 +338,10 @@ export function takePermit(
   if (over && enforce) {
     m.refused += 1;
     save(kv, name, m);
-    return { ok: false, error: "cost_ceiling" };
+    const busy =
+      ask.reserve !== undefined &&
+      countedUsd({ ...m, rows: finishedRows(m) }, now, weekly, extra) <= COST_CEILING_USD;
+    return { ok: false, error: busy ? "cost_busy" : "cost_ceiling" };
   }
   addRow(m, ask.id, { ...rowOf(ask, "held"), ...part, ...(over ? { over: true as const } : {}) });
   save(kv, name, m);

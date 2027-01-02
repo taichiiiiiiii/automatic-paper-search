@@ -58,6 +58,7 @@ function fakeFiles(stored: Record<string, { buildId: string; uploadedAt: number 
 const ledgerOf = (...ids: string[]): Ledger => ({
   known: async () => new Set(ids),
   failed: async () => new Map(),
+  unused: async () => new Set(),
 });
 
 describe("results without an owner", () => {

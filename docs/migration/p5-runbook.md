@@ -1121,18 +1121,24 @@ rget cost | jq .
 
 ### 非公開の生成の台帳（`PrivateLedger`、#1203、設計 58 §5.4）
 
-**今することは無い。** 受付はコードで閉じてあり、どの Worker もつながっていない。
+**今することは無い。** コードはあるが、どの Worker もクラスを export せず、migration も binding も無い。`pipeline-deploy` を流してもクラスは登録されず、前の版への戻し方も変わらない。受付もコードで閉じてある。
 
-**次の `pipeline-deploy` で起きること**: `wrangler.pipeline.jsonc` の migration `v2` が、空の DO のクラス `PrivateLedger` を 1 つ作る。データは無く、呼ぶ口も無いので、動きも料金も変わらない。今ある `PipelineContainer` のデータ（費用の台帳、1 日の組の数）には触れない。本番の Worker `paperpilot-themes` には migration が無い。
+**登録するのは PR 5c。** 使い始める直前に、次の 3 つだけの PR を 1 本作り、**それだけを配備する**:
 
-**戻し方が変わる**:
+1. `apps/api/src/pipeline/worker.ts` に `export { PrivateLedger } from "./private-object.js";`
+2. `apps/api/wrangler.pipeline.jsonc` の `migrations` の**末尾**に `{ "tag": "v2", "new_sqlite_classes": ["PrivateLedger"] }`。`v1` の行は変えない。
+3. 「登録されていない」ことを見るテスト（`privateLedger1203.test.ts` の "no deploy registers the class"、`pipeline.test.ts` の migration と export）を直す。
 
-- `v2` を配った後は、**それより前の版へ `wrangler rollback` できない**（Cloudflare の制約。DO のクラスを足した版をまたげない）。急いで止めるときは、版を戻さずに遮断器を開く（「自動 6」）。新しい依頼は GitHub で作られる。
+アカウントの Worker からの binding（`script_name: "paperpilot-pipeline"`）は、この配備が済んだ後の PR で足す。
+
+**配る前**: いつもの `pipeline-deploy` と同じ（遮断器を開き、動いている run が無いことを見る）。**配った後**: `rget cost` と、公開しない練習 1 本（「自動 1」の 8）が前と同じことを見る。空のクラスが 1 つ増えるだけで、`PipelineContainer` のデータ（費用の台帳、1 日の組の数）には触れない。Cloudflare 上での登録はまだ試していない。
+
+**`v2` を配った後は、戻し方が変わる**:
+
+- **それより前の版へ `wrangler rollback` できない**（Cloudflare の制約。DO のクラスを足した版をまたげない）。急いで止めるときは、版を戻さずに遮断器を開く（「自動 6」）。新しい依頼は GitHub で作られる。
 - 直すときは develop で直して、もう一度 `pipeline-deploy` を流す。
-- **この PR をそのまま revert して配らない。** `v2` の行が設定から消えると、wrangler は migration を `v1` から当て直そうとし、`v1` のクラスはもうあるので配備が失敗しうる。戻すときは、クラス `PrivateLedger`・worker.ts の `export`・migration の `v2` を残し、ほかを戻す。
-- クラスを消すのは別の migration（`deleted_classes`）で、中のデータも消える。今は要らない。
-
-**配る前**: いつもの `pipeline-deploy` と同じ（遮断器を開き、動いている run が無いことを見る）。大きい変更と混ぜず、これだけで配ると、問題が出た時に原因が分かりやすい。配った後に `rget cost` と、公開しない練習 1 本（「自動 1」の 8）が前と同じことを見る。
+- **登録の PR をそのまま revert して配らない。** `v2` の行が設定から消えると、wrangler は migration を `v1` から当て直そうとし、`v1` のクラスはもうあるので配備が失敗しうる。戻すときは、クラス・`export`・`v2` の行を残し、ほかを戻す。
+- クラスを消すのは別の migration（`deleted_classes`）で、中のデータも消える。
 
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 

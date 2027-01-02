@@ -20,7 +20,7 @@ export interface ResultFiles {
   remove(manifestKey: string): Promise<void>;
 }
 
-/** The private ledger (a Durable Object), reduced to two questions (#1203). Both
+/** The private ledger (a Durable Object), reduced to three questions (#1203). They
  * throw if it cannot tell. */
 export interface Ledger {
   /** Which of these numbers it has a build for: open, or started. Not one that it
@@ -28,34 +28,49 @@ export interface Ledger {
   known(ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Which of them it ended after their start, and why: nobody told us. */
   failed(ids: readonly string[]): Promise<ReadonlyMap<string, FailureReason>>;
+  /** Which of them it ended without having started anything. One it has no record
+   * of is not among them. */
+  unused(ids: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
 const BATCH = 100;
 
+/** The numbers of all build counts in this state, older than 15 minutes, in batches.
+ * (A settled one carries the start of its month.) */
+async function* buildCharges(db: Db, state: "held" | "spent", now: number) {
+  let after = "";
+  for (;;) {
+    const found = await rows<{ id: string }>(
+      q(
+        db,
+        `SELECT id FROM charges
+         WHERE state = :state AND kind = 'build' AND created_at <= :before AND id > :after
+         ORDER BY id LIMIT :size`,
+        { state, before: now - 15 * MINUTE, after, size: BATCH },
+      ),
+    );
+    const last = found.at(-1);
+    if (!last) return;
+    after = last.id;
+    yield found.map((c) => c.id);
+  }
+}
+
 /**
- * Releases counts whose request never reached the ledger (a crash between the
- * two writes). Only the ledger decides: a missing request row is no reason,
- * and if the ledger cannot answer, nothing changes. A build that the ledger's
- * patrol ended is failed here too, or its request would stay open for ever.
+ * Brings the counts in line with the ledger. Only the ledger decides: a missing
+ * request row is no reason, and if it cannot answer, nothing changes.
+ *  - held, and the ledger has no build: a crash between the two writes. Released.
+ *  - held, and the ledger's patrol ended the build: failed here too, or its
+ *    request would stay open for ever.
+ *  - spent, and the ledger says that nothing was started: the person cancelled, or
+ *    left, between `startBuild` and the first Container. Released. Nothing was built
+ *    for it, so nobody gets a build for free; and a number the ledger does not know
+ *    stays spent, or a lost ledger would give every count back.
  * Returns how many were released.
  */
 export async function sweepHeldCharges(db: Db, ledger: Ledger, now: number): Promise<number> {
   let released = 0;
-  let after = "";
-  for (;;) {
-    const held = await rows<{ id: string }>(
-      q(
-        db,
-        `SELECT id FROM charges
-         WHERE state = 'held' AND kind = 'build' AND created_at <= :before AND id > :after
-         ORDER BY id LIMIT :size`,
-        { before: now - 15 * MINUTE, after, size: BATCH },
-      ),
-    );
-    const last = held.at(-1);
-    if (!last) return released;
-    after = last.id;
-    const all = held.map((h) => h.id);
+  for await (const all of buildCharges(db, "held", now)) {
     const known = await ledger.known(all);
     for (const [id, reason] of await ledger.failed(all)) {
       const build = await first<{ build_id: string }>(
@@ -71,16 +86,26 @@ export async function sweepHeldCharges(db: Db, ledger: Ledger, now: number): Pro
          WHERE id IN (SELECT value FROM json_each(:ids)) AND state IN ('waiting', 'building')`,
         { ids, now },
       ),
-      q(
-        db,
-        `UPDATE charges SET state = 'released', ${SETTLED_AT}
-         WHERE id IN (SELECT value FROM json_each(:ids)) AND state = 'held' RETURNING id`,
-        { ids, now },
-      ),
+      releaseCharges(db, "held", ids, now),
     ]);
     released += done?.length ?? 0;
   }
+  for await (const all of buildCharges(db, "spent", now)) {
+    const unused = await ledger.unused(all);
+    if (unused.size === 0) continue;
+    const ids = JSON.stringify(all.filter((id) => unused.has(id)));
+    released += (await rows(releaseCharges(db, "spent", ids, now))).length;
+  }
+  return released;
 }
+
+const releaseCharges = (db: Db, from: "held" | "spent", ids: string, now: number) =>
+  q(
+    db,
+    `UPDATE charges SET state = 'released', ${SETTLED_AT}
+     WHERE id IN (SELECT value FROM json_each(:ids)) AND state = :from RETURNING id`,
+    { from, ids, now },
+  );
 
 /** Failed and cancelled requests, kept only so that the person sees why. */
 export async function sweepEndedRequests(db: Db, now: number): Promise<void> {

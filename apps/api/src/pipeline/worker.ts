@@ -25,8 +25,6 @@
 //    (routed-runs.ts), for a Worker that declares a service binding to this
 //    named entrypoint. It has no `fetch` and no URL, and does not read
 //    PIPELINE_ENABLED.
-//  - PrivateLedger: #1203 the ledger of private builds and its patrol
-//    (private-object.ts). Bound by nothing and switched off.
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
 //    PIPELINE_ENABLED is "1" (routes.ts). The only public surface.
 
@@ -153,8 +151,6 @@ import {
   type VerifyPeek,
   verifyLookupWithWait,
 } from "./run-verify-wait.js";
-
-export { PrivateLedger } from "./private-object.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));

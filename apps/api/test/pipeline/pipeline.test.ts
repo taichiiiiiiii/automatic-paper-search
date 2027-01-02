@@ -157,11 +157,7 @@ describe("wrangler.pipeline.jsonc (separate Worker, explicit deploy only)", () =
       { name: "PIPELINE", class_name: "PipelineContainer" },
       { name: "PACER", class_name: "Pacer", script_name: "paperpilot-themes" },
     ]);
-    // v1 is applied to the deployed Worker and never changes. v2 (#1203) has no binding.
-    expect(cfg.migrations).toEqual([
-      { tag: "v1", new_sqlite_classes: ["PipelineContainer"] },
-      { tag: "v2", new_sqlite_classes: ["PrivateLedger"] },
-    ]);
+    expect(cfg.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["PipelineContainer"] }]);
   });
 
   it("the worker module exports exactly the classes the config and intercepts name", () => {
@@ -169,9 +165,7 @@ describe("wrangler.pipeline.jsonc (separate Worker, explicit deploy only)", () =
     for (const cls of ["Egress", "EgressDeny", "PipelineContainer", "RunResult", "RoutedRuns"])
       expect(src).toMatch(new RegExp(`export class ${cls} extends`));
     expect(src.match(/^export class /gm)).toHaveLength(5);
-    expect(src.match(/^export \{.*$/gm)).toEqual([
-      'export { PrivateLedger } from "./private-object.js";',
-    ]);
+    expect(src.match(/^export (?!class |default |type |interface )/gm)).toBeNull();
   });
 });
 
