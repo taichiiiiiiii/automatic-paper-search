@@ -77,6 +77,7 @@ import {
   type Channel,
   CONTAINER_RUN_REQUEST_PREFIX,
   PROD_REQUEST_STRAND_MS,
+  PROVENANCE_RETRY_CODES,
   PUBLISHER_LIMITS,
   REQUEST_ID_RE,
 } from "./rules.js";
@@ -96,17 +97,6 @@ import {
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
 const VERSION_ID_RE = /^v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$/;
-
-/**
- * V's records the pipeline DO writes last (the run manifest through
- * `ctx.waitUntil` after the summary): a job that came a little early hands
- * the item back (`retry`, 3 attempts) instead of failing the request.
- */
-export const PROVENANCE_RETRY_CODES: ReadonlySet<string> = new Set([
-  "manifest_missing",
-  "verify_run_manifest_missing",
-  "verdict_missing",
-]);
 
 /**
  * Commit outcomes after which the item waits (`defer`, not an attempt)

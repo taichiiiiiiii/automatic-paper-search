@@ -17,7 +17,7 @@
 
 import type { PublisherBackend } from "../durable/publisher-object.js";
 import type { HandoffReason, RouteReply, RowMark, ThemeRouteBackend } from "../lib/route-ledger.js";
-import { PROOF_REFUSAL_RE } from "../publisher/rules.js";
+import { opensBreaker } from "../publisher/rules.js";
 import { codeText } from "./drive.js";
 import { findBuild, type GitHubHands } from "./github.js";
 
@@ -203,7 +203,7 @@ async function leave(deps: HandDeps, own: Own, row: RouteRowView, why: Why): Pro
     if (at.superseded) await trip(deps, own, "prod_commit_superseded");
     if (at.unresolved) await trip(deps, own, "prod_commit_unresolved");
     if (at.failure !== null) {
-      if (PROOF_REFUSAL_RE.test(at.failure)) await trip(deps, own, "publish_proof_refused");
+      if (opensBreaker(at.failure)) await trip(deps, own, "publish_proof_refused");
       const code = at.failure.replace(/^prod_publish:/, "").replace(/:attempts_exhausted$/, "");
       told =
         code === "not_fast_forward"

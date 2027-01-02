@@ -29,6 +29,7 @@ import type { HandoffReason, RouteReply } from "../lib/route-ledger.js";
 import type { PublisherAppConfig } from "../publisher/app-config.js";
 import type { FetchLike } from "../publisher/github-app.js";
 import { checkProdPublish } from "../publisher/prod-publish-call.js";
+import { PROVENANCE_RETRY_CODES } from "../publisher/rules.js";
 import type { ReleaseBucket } from "../publisher/shadow-build.js";
 import { GRACE_MS, judgePair, type PairVerdict, type RoutedRunsService, stopPair } from "./pair.js";
 import { preflight } from "./preflight.js";
@@ -330,7 +331,8 @@ export function createBuild(
         last === "busy" ||
         last === "publisher_unreadable" ||
         last === "unexpected" ||
-        last.startsWith("github_");
+        last.startsWith("github_") ||
+        PROVENANCE_RETRY_CODES.has(last);
       if (!passes) break;
     }
     return handOver(last === "busy" ? "publisher_busy" : "check_failed", codeText(last));
