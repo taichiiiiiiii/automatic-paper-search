@@ -784,7 +784,8 @@ BEGIN SELECT RAISE(ABORT, 'audit_is_append_only'); END;
 **REPLACE の守り（0003_guards.sql、#1205 のレビューの F1。練習用の D1 にはまだ当てていない）**
 
 - 0001 で閉じたのは行の番号の形だけで、主キーや一意の値を指した `INSERT OR REPLACE` では、ふつうの人のアカウント（ログインの方法・家系図・依頼ごと）、他人の依頼、復元の控え、論文の止めをまだ消せた。コードは `REPLACE` を使わず、テストでも禁じているので、これは二重の守り。
-- trigger だけを足した（表も行も変えない）。断る言葉は `row_exists`（同じ番号の行がある）、`row_key_is_fixed`（番号は変えられない）、`request_owner_is_fixed`。
+- trigger だけを足した（表も行も変えない）。断る言葉は `row_exists`（同じ番号の行がある）、`row_key_is_fixed`（番号は変えられない）、`request_owner_is_fixed`、`charge_is_released`。
+- 件数（`charges`）は、番号・ログインの種類・月・種類を変えられない。人のハッシュは、鍵の版を上げる時だけ一緒に変わる。`released` からは動かせないが、`spent` → `released` は通す（何も始まらずに終わったと台帳が答えた時、#1203）。
 - **テストは、表と一意の索引を DB から読んで全部の番号を試す**（行の番号を含む。`recursive_triggers` の切と入の両方）。表や索引を足したら、守りを足すか、残す理由を書かないと落ちる。
 - 残した形と理由は `apps/accounts/README.md` の「REPLACE の守り」。
 

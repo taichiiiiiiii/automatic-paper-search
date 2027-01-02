@@ -259,6 +259,33 @@ describe("REPLACE cannot take the place of somebody else's row", () => {
     expect(open.length).toBeGreaterThan(40);
   });
 
+  it("a count keeps its person, month and kind, and stays released", async () => {
+    const db = await seeded();
+    const set = (what: string) => sql(db, `UPDATE charges SET ${what} WHERE id = 'private-1'`);
+    const before = await dump(db);
+    for (const what of [
+      "id = 'private-9'",
+      "provider = 'other'",
+      "month = '2027-02'",
+      "kind = 'reuse'",
+      "subject_hash = 'h2'",
+      "subject_hash = 'h2', key_version = 0",
+      "key_version = 0",
+    ]) {
+      await expect(set(what), what).rejects.toThrow(/row_key_is_fixed/);
+    }
+    expect(await dump(db)).toEqual(before);
+    // A new version of the hash key moves the count with its person.
+    await set("subject_hash = 'h1-new', key_version = 2");
+    // The ledger can say of a spent count that nothing was started (#1203).
+    await set("state = 'spent'");
+    await set("state = 'released'");
+    await set("state = 'released', updated_at = 2");
+    for (const state of ["held", "spent", "refunded"]) {
+      await expect(set(`state = '${state}'`), state).rejects.toThrow(/charge_is_released/);
+    }
+  });
+
   it("nor does it drop a person's own lineage without a trace", async () => {
     const db = await seeded();
     await sql(db, insert("lineages", { ...ROWS.lineages?.(3) }));

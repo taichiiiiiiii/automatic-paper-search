@@ -30,7 +30,7 @@ useDatabases();
 const PINNED: Record<string, string> = {
   "0001_init.sql": "36ed95cfbbee7d643f14aa2cfd6711cb7bcfb213b651268195cad4c361b31dce",
   "0002_admin.sql": "5cb8a53ae4d2f44e883f839b9c93f5806270f34a69393cf2407f0056263e6bbd",
-  "0003_guards.sql": "9c326524acfcc0ca49260f33ae2fff1467a7722af952267dcd07a844de01aab3",
+  "0003_guards.sql": "759b26a1a3f3bb3c4d8a52038d312d8fbf385986a3d3669cfda4a1dd7e5deaf0",
 };
 
 const FIRST_TABLES = [

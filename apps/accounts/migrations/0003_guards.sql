@@ -39,8 +39,16 @@ BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
 CREATE TRIGGER charge_no_replace BEFORE INSERT ON charges
 WHEN EXISTS (SELECT 1 FROM charges WHERE id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'row_exists'); END;
-CREATE TRIGGER charge_id_fixed BEFORE UPDATE OF id ON charges WHEN NEW.id <> OLD.id
+-- 件数は、だれの・どの月の・何の分かを変えない。人のハッシュだけは、鍵の版を上げる時に一緒に変わる
+CREATE TRIGGER charge_key_fixed BEFORE UPDATE OF id, provider, subject_hash, key_version, month, kind ON charges
+WHEN NEW.id <> OLD.id OR NEW.provider <> OLD.provider OR NEW.month <> OLD.month OR NEW.kind <> OLD.kind
+  OR ((NEW.subject_hash <> OLD.subject_hash OR NEW.key_version <> OLD.key_version)
+    AND NEW.key_version <= OLD.key_version)
 BEGIN SELECT RAISE(ABORT, 'row_key_is_fixed'); END;
+-- 戻した件数は、もう使わない。spent から released へは動ける（何も始まらずに終わったと台帳が答えた時、#1203）
+CREATE TRIGGER charge_stays_released BEFORE UPDATE OF state ON charges
+WHEN OLD.state = 'released' AND NEW.state <> 'released'
+BEGIN SELECT RAISE(ABORT, 'charge_is_released'); END;
 
 -- blocks の INSERT は断れない: 停止と上限は ON CONFLICT DO UPDATE で書き、trigger からは REPLACE と
 -- 見分けられない。どちらの形でも控え（deletions）には残る
