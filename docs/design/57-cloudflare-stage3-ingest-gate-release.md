@@ -2192,7 +2192,7 @@ V の側の問い合わせ（5 → 1 秒）は入れていない。間隔は Wor
 
 - **結果が変わる点の 1 つ目（ほかの 3 つは下）**: 証の食い違いで遮断器が開く。前は確かめだけが断って GitHub へ渡すだけだった。公開の仕事が断ったときの決まり（19.9.4）がそのまま当たるもので、止める側へ寄る。出し直しは GitHub がする。
 - GitHub の一時の失敗は、前は確かめだけを 60 秒おきに 4 回。今は公開の仕事を同じ間隔で 3 回。その後は GitHub へ渡す。
-- **V の記録がまだ無いとき**（`manifest_missing`・`verify_run_manifest_missing`・`verdict_missing`。#1162）: 前は確かめだけがやり直さず、すぐ GitHub へ渡した。今は公開の仕事が 60 秒おきに 3 回まで試す。そろわなければ `publish_failed` で GitHub へ渡る（約 2 分遅い）。**遮断器は開かない**（`opensBreaker`。記録の書き損ねは、2 つの記録の食い違いではない）。ただし後の 2 つの名前は `PROOF_REFUSAL_RE` に残し、知らせ `prod_request_failed` は 1 件出る。書き損ねが続けば「続けて 3 件」で開く。待たせる依頼と練習の確かめだけも、この 3 つの名前では 60 秒おきに 4 回まで見直し、そろわなければ `check_failed` で渡す。
+- **V の記録がまだ無いとき**（`manifest_missing`・`verify_run_manifest_missing`・`verdict_missing`。#1162）: 前は確かめだけがやり直さず、すぐ GitHub へ渡した。今は公開の仕事が 60 秒おきに 3 回まで試す。そろわなければ `publish_failed` で GitHub へ渡る（約 2 分遅い）。**遮断器は開かない**（`opensBreaker`。記録の書き損ねは、2 つの記録の食い違いではない）。ただし後の 2 つの名前は `PROOF_REFUSAL_RE` に残し、知らせ `prod_request_failed` は 1 件出る。書き損ねが続けば「続けて 3 件」で開く。待たせる依頼と練習の確かめだけも、この 3 つの名前では 60 秒おきに 4 回まで見直し、そろわなければ `check_failed` で渡す（公開の仕事に届いていないので、知らせは今までどおり出ない）。
 - **やり直さない誤り**（#1162）: 確かめだけは `busy`・`publisher_unreadable`・`unexpected`・`github_*` を 4 回まで試した。公開の仕事がやり直すのは、誤りが一時のもの（`retryable`）のときだけ。develop に載った可能性が出る前（`manifest_written` より前）の `unexpected`（R2 の読みが一度投げた、など）と一時でない `github_*` は 1 回で `failed` になり、GitHub へ渡る。遮断器は開かない。それより後の誤りは `prod_version_in_flight` で待つ。
 - **見るだけ（`straight`）**: 台帳の行と Publisher の読み取りを 1 回ずつ。行が `building` で、待たせる印が無く、上の「待ち」になるものが 1 つも無いときだけ省く。読めない・形が違うときは省かない。断る権限は無い。
 - 待たせる依頼（canary）と練習は、確かめだけを残す。練習は今までどおり `would_publish` で終わり、公開の関数を持たない。
