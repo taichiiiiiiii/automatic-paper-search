@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
+import type { LLMProvider } from "../../../src/collect/llm/provider.js";
 import {
   ArxivBackground,
   arxivBackgroundEnabled,
@@ -27,6 +28,7 @@ import { ArxivPacer } from "../../../src/lineage/theme/arxivPacer.js";
 import { type BuildThemeLineageDeps, buildThemeLineage } from "../../../src/lineage/theme/build.js";
 import { optInEvidenceDeps } from "../../../src/lineage/theme/cli.js";
 import { RunTimingCollector } from "../../../src/lineage/theme/runTiming.js";
+import { S2CitationSource } from "../../../src/lineage/theme/s2Citations.js";
 
 const tmpDirs: string[] = [];
 function tmp(prefix: string): string {
@@ -70,6 +72,12 @@ async function onFakeClock<T>(
   return { value, error, elapsedMs };
 }
 
+/** {@link onFakeClock} for a test body: its failed expectations fail the test. */
+async function checked(work: () => Promise<void>, after = 0): Promise<void> {
+  const { error } = await onFakeClock(work, after);
+  if (error !== null) throw error;
+}
+
 /** FNV-1a: a delay that depends on the request, not on the call order. */
 function hash(s: string): number {
   let h = 0x811c9dc5;
@@ -89,7 +97,7 @@ describe("ArxivBackground (#1206)", () => {
 
   it("reads one at a time in the order asked, whatever each one takes", async () => {
     const log: string[] = [];
-    await onFakeClock(async () => {
+    await checked(async () => {
       const q = queue();
       for (const [name, ms] of [
         ["a", 30_000],
@@ -111,7 +119,7 @@ describe("ArxivBackground (#1206)", () => {
   });
 
   it("applies strong answers only in settle, in queue order; null applies nothing", async () => {
-    await onFakeClock(async () => {
+    await checked(async () => {
       const q = queue();
       const applied: string[] = [];
       const late = (v: string | null, ms: number) => {
@@ -134,7 +142,7 @@ describe("ArxivBackground (#1206)", () => {
   });
 
   it("a failed read fails the walk at its next step and starts nothing after it", async () => {
-    await onFakeClock(async () => {
+    await checked(async () => {
       const q = queue();
       const started: string[] = [];
       q.add(async () => {
@@ -151,7 +159,7 @@ describe("ArxivBackground (#1206)", () => {
   });
 
   it("starts nothing after close", async () => {
-    await onFakeClock(async () => {
+    await checked(async () => {
       const q = queue();
       const started: string[] = [];
       for (const n of ["a", "b"]) {
@@ -188,7 +196,7 @@ describe("ArxivHtmlContextSource beside the walk (#1206)", () => {
 
   it("a prefetched page the walk has asked for survives the end of the prefetch", async () => {
     const sent: string[] = [];
-    await onFakeClock(async () => {
+    await checked(async () => {
       const src = source(sent);
       src.prefetch(["2301.00001", "2301.00002", "2301.00003"]);
       await sleep(1_000);
@@ -206,7 +214,7 @@ describe("ArxivHtmlContextSource beside the walk (#1206)", () => {
 
   it("abandon: a page that waits for its slot is not sent, and the pacer stays usable", async () => {
     const sent: string[] = [];
-    await onFakeClock(async () => {
+    await checked(async () => {
       const pacer = new ArxivPacer({ sleep, clock: () => Date.now(), delayMs: 15_000 });
       const src = source(sent, pacer);
       await src.contexts("2301.00001", cited);
@@ -308,6 +316,28 @@ function pageOf(p: P): string {
   );
 }
 
+class FixedProvider implements LLMProvider {
+  readonly name = "fixed";
+  enabled = true;
+  batchSize = 1;
+  async evaluateBatch() {
+    return [];
+  }
+  async chat() {
+    return null;
+  }
+  async classifyRelation() {
+    return {
+      relation: "baseline_only" as const,
+      confidence: 0.9,
+      rationale: "the citing paper compares against this one as a baseline",
+    };
+  }
+  async completeJson() {
+    return null;
+  }
+}
+
 type PageFault = number | "error";
 interface Scenario {
   seed: number;
@@ -321,6 +351,8 @@ interface Scenario {
   s2Down?: number[];
   /** Citing papers whose list answers 429 this many times first. */
   s2Busy?: Record<number, number>;
+  /** With a model (a fixed stand-in). */
+  llm?: boolean;
   /** An expansion (深掘り) instead of a first build. */
   expansion?: boolean;
   /** Every citation is influential in S2: no pair needs its page to exist. */
@@ -340,6 +372,7 @@ interface Run {
   sent: string[];
   sentAt: number[];
   s2Sent: number;
+  s2SentAt: number[];
   brokeAt: number | null;
   elapsedMs: number;
   error: unknown;
@@ -358,6 +391,7 @@ async function build(sc: Scenario): Promise<Run> {
   const tries = new Map<string, number>();
   let stats: ArxivHtmlStats | null = null;
   let s2Sent = 0;
+  const s2SentAt: number[] = [];
   let brokeAt: number | null = null;
   const share = (key: string) => hash(`${sc.seed} ${key}`);
   const timing = new RunTimingCollector(() => Date.now());
@@ -377,6 +411,7 @@ async function build(sc: Scenario): Promise<Run> {
         const k = (tries.get(url) ?? 0) + 1;
         tries.set(url, k);
         s2Sent += 1;
+        if (url.includes("/references")) s2SentAt.push(Date.now() - t0);
         await sleep(20 + Math.floor(share(`${url} ${k}`) * (sc.s2Ms ?? 3_000)));
         const at = ALL.findIndex(
           (p) => url.includes(p.paperId) || url.includes(p.externalIds.ArXiv),
@@ -417,6 +452,7 @@ async function build(sc: Scenario): Promise<Run> {
         warn: (m: string) => log.push(`W ${m.replaceAll(docsRoot, "")}`),
       },
       buildProvider: () => {
+        if (sc.llm === true) return { provider: new FixedProvider(), rateDelay: 0 };
         throw new Error("no LLM in this test");
       },
       s2Citations: {
@@ -454,7 +490,7 @@ async function build(sc: Scenario): Promise<Run> {
           seedsCount: 3,
           width: sc.expansion === true ? 12 : 6,
           sinceYear: null,
-          lineageLlm: "off" as const,
+          lineageLlm: sc.llm === true ? ("on" as const) : ("off" as const),
         },
         deps,
       );
@@ -471,6 +507,7 @@ async function build(sc: Scenario): Promise<Run> {
     sent,
     sentAt,
     s2Sent,
+    s2SentAt,
     brokeAt,
     elapsedMs: run.elapsedMs,
     error: run.error,
@@ -597,6 +634,44 @@ describe("buildThemeLineage with the pages beside the walk (#1206)", () => {
       expect(off.log.some((l) => l.includes("breaker opened"))).toBe(true);
     }
   }, 60_000);
+
+  it("waits for each page while the S2 breaker is open, and not otherwise", async () => {
+    const waited = (r: Run) => Number(/waited=(\d+)/.exec(r.log.join("\n"))?.[1]);
+    for (const seed of [1, 2, 3]) {
+      const open = await both({ seed, influential: true, expansion: true, s2Down: [2, 3, 4] });
+      expect(waited(open.on)).toBeGreaterThan(0);
+      const shut = await both({ seed, influential: true, expansion: true });
+      expect(waited(shut.on)).toBe(0);
+    }
+  }, 60_000);
+
+  it("tells the S2 read-ahead that the walk is idle only when it is", async () => {
+    const at: number[] = [];
+    const note = vi.spyOn(S2CitationSource.prototype, "noteWalkIdle").mockImplementation(() => {
+      at.push(Date.now() - Date.parse("2027-01-01T00:00:00Z"));
+    });
+    try {
+      const on = await build({ seed: 2, influential: true, background: true });
+      expect(on.error).toBe(null);
+      const wait = on.timing?.phases_ms?.arxiv_wait ?? 0;
+      const first = Math.min(...at);
+      // No 429 and no pair that needs its page: the walk never stood still, so
+      // the first notice is the wait after it.
+      expect(wait).toBeGreaterThan(0);
+      expect(first).toBeGreaterThan(Math.max(...on.s2SentAt));
+    } finally {
+      note.mockRestore();
+    }
+  });
+
+  it("is not used with a model: there the page decides whether it is asked", async () => {
+    const off = await build({ seed: 2, llm: true, background: false });
+    const on = await build({ seed: 2, llm: true, background: true });
+    expect(on.error).toBe(null);
+    expect(on.lineage).toBe(off.lineage);
+    expect(on.sentAt).toEqual(off.sentAt);
+    expect(on.log.some((l) => l.startsWith("arxiv html background:"))).toBe(false);
+  });
 
   it("a walk that breaks sends no page after it", async () => {
     for (const breakAt of ["phase: descendants", "phase: cross-node"]) {
