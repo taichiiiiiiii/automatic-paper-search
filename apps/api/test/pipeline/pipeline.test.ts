@@ -1485,8 +1485,27 @@ describe("#1033: the instance size of a run", () => {
     return { r, c, store, options };
   };
 
-  it("allow-lists exactly standard-1, standard-3 and standard-4 (#1150)", () => {
-    expect([...PIPELINE_INSTANCES]).toEqual(["standard-1", "standard-3", "standard-4"]);
+  it("allow-lists exactly standard-1, standard-3, standard-4 and our two 4 GiB sizes (#1187)", () => {
+    expect([...PIPELINE_INSTANCES]).toEqual([
+      "standard-1",
+      "standard-3",
+      "standard-4",
+      "2cpu-4gib",
+      "4cpu-4gib",
+    ]);
+  });
+
+  it("our own names reach start() as a whole custom size, the record keeps the name (#1187)", async () => {
+    for (const [name, size] of [
+      ["2cpu-4gib", { vcpu: 2, memoryMib: 4096, diskMb: 16_000 }],
+      ["4cpu-4gib", { vcpu: 4, memoryMib: 4096, diskMb: 20_000 }],
+    ] as const) {
+      const { r, store, options } = await start({ ...SPEC, instance: name });
+      expect(r.status).toBe(202);
+      expect(store.peek()?.instance).toBe(name);
+      const base = await start(SPEC);
+      expect(options).toEqual({ ...base.options, instance: size });
+    }
   });
 
   it("parseRunSpec: omitted = no field; the listed names are kept; anything else is invalid_instance", () => {
@@ -1508,6 +1527,8 @@ describe("#1033: the instance size of a run", () => {
       true,
       ["standard-3"],
       { vcpu: 2, memoryMib: 8192, diskMb: 16000 },
+      { vcpu: 2, memoryMib: 4096, diskMb: 16_000 },
+      "toString",
     ])
       expect(parseRunSpec({ ...body, instance: bad }), JSON.stringify(bad)).toEqual({
         ok: false,

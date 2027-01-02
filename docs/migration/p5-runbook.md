@@ -989,7 +989,20 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
 2. 公開しない練習を、前の記録があるテーマ（Domain Adaptation・Meta-Learning・Image Super-Resolution）で各 2 本。配備の直後の 1 本目は数えない。練習も 1 日 10 組の枠を使うので、1 日 6 組まで。
 3. V の要約の `timing` で `gate_vitest_workers` が 4 であることを確かめ、`gate_stages_ms.G8` と、ゲートの終わりから要約までの時間を比べる。合計の時間では比べない（上流の待ちで大きくゆれる）。
 4. 判定。G8 の中央値が 22 秒以下なら続ける。縮みが 5 秒未満、worker が 4 でない、V が起動できない、のどれかなら戻す。
-5. 戻す: 大きさだけなら `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_VERIFY_INSTANCE` を `PIPELINE_INSTANCE` に、全部なら PR を revert する。どちらも PR → merge → 手順 1 の配備。`wrangler rollback` は使わない。急ぐときは遮断器を開く（「自動 6」）と、次の依頼から GitHub で作る。
+5. 戻す: 大きさだけなら `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_SIZES` を `"standard"` に（#1187 から。A も V も前の大きさに戻る）、全部なら PR を revert する。どちらも PR → merge → 手順 1 の配備。`wrangler rollback` は使わない。急ぐときは遮断器を開く（「自動 6」）と、次の依頼から GitHub で作る。
+
+### メモリを 4 GiB にした後に測る・戻す（#1187、設計 57 §19.7.11）
+
+1. merge の後、`gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`（☐ 承認）。配備が終わるまでの新しい依頼は GitHub へ回る。
+2. 公開しない練習を 1 本（「自動 1」の 8）。終わったら `RID` を入れて、すぐ見る（次の組が始まると前の記録は読めない）:
+
+```bash
+: "${RID:?}" && rget "rehearsal/status?request_id=$RID" | jq '{result: .row.row.result, a: (.pair.a | {start: .run.startedAt, outcome: .run.outcome, usage: .summary.usage}), v: (.pair.v | {start: .run.startedAt, outcome: .run.outcome, usage: .summary.usage}), v_after_a_s: ((.pair.v.run.startedAt - .pair.a.run.startedAt) / 1000)}'
+```
+
+3. 合格: `would_publish`。A も V も `memory_limit_mib` が 4,096 以下（3,500 より上）。これが実際の大きさ。`oom_kills` が 0。`memory_peak_mib` が 3,000 以下。`v_after_a_s` が 90〜100（A が 90 秒より早く終わったときは短い）。
+4. `memory_peak_mib` が 3,000 を超える、`oom_kills` が 1 以上、`a_out_of_memory`・`v_out_of_memory`・`a_killed`・`v_killed` で GitHub へ渡った、`start_failed` で起動できない、のどれかなら戻す。`usage` に `memory_peak_mib` が無いときは、その Container では最大を読めないということで、合否は `oom_kills` と結果だけで見る。
+5. 戻す: `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_SIZES` を `"standard"` に。V を同時に起こす形へ戻すのは `apps/api/src/theme-route/drive.ts` の `VERIFY_DELAY_MS` を 0 に。どちらも PR → merge。大きさは pipeline の配備（手順 1）も要る。V の時刻は本番 Worker だけなので、merge で配られる。急ぐときは遮断器を開く（「自動 6」）。
 
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 
@@ -1170,7 +1183,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 ### ゲートのある影の run と影の版（#884・#890）
 
-- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB、`"standard-4"` なら 4 vCPU・12 GiB・20 GB（#1150）。自動の経路（`RoutedRuns`）は A が `standard-3`、V が `standard-4` に固定。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
+- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB、`"standard-4"` なら 4 vCPU・12 GiB・20 GB（#1150）。`"2cpu-4gib"`・`"4cpu-4gib"` は vCPU とディスクが `standard-3`・`standard-4` と同じで、メモリが 4 GiB（#1187）。自動の経路（`RoutedRuns`）は A が `2cpu-4gib`、V が `4cpu-4gib` に固定。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
 - **image の記録の revision（#1036）**: `pipeline-deploy.yml` は deploy する commit の sha（40 桁の 16 進以外は止める）を wrangler の `build_vars` で Dockerfile の `GIT_SHA` に渡す。image の記録（`/app/.paperpilot-image-code.json`）の `revision` はその sha になり（今までは `unknown`）、`gate_code_record` の digest は **commit ごとに変わる**（記録に revision が入るため）。`code_drift` の判定はファイルの sha256 だけを見て revision を見ないので、判定は変わらない。配った直後は、`/status` の `imageCode` と開始時の `PAPERPILOT_RUN_IMAGE_CODE` 行の `revision` が配った commit かを確かめる。
 
 start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
@@ -2276,7 +2289,7 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 | `stuck: …`（ほか） | 行が止まった | 自動 9 |
 | `unreadable` | 遮断器の記録が読めない | 閉じると作り直される（`seq` は 0） |
 
-渡した理由のうち、数えるもの: `publisher_off`・`publisher_busy`・`preflight_failed`・`workflow_not_created`・`start_failed`・`a_failed`・`v_failed`・`timed_out`・`gate_not_pass`・`check_failed`・`hold_expired`・`not_fast_forward`・`publish_failed`・`workflow_lost`。数えないもの: `breaker_open`・`slot_busy`・`image_stale`・`code_drift`。Cloudflare からの公開が 1 件成功すると 0 に戻る。
+渡した理由のうち、数えるもの: `publisher_off`・`publisher_busy`・`preflight_failed`・`workflow_not_created`・`start_failed`・`a_failed`・`v_failed`・`timed_out`・`gate_not_pass`・`check_failed`・`hold_expired`・`not_fast_forward`・`publish_failed`・`workflow_lost`。数えないもの: `breaker_open`・`slot_busy`・`image_stale`・`code_drift`。Cloudflare からの公開が 1 件成功すると 0 に戻る。`a_failed`・`v_failed` の詳しい理由が `a_out_of_memory`・`v_out_of_memory`・`a_killed`・`v_killed` なら、Container のメモリ不足を疑う（「メモリを 4 GiB にした後に測る・戻す」）。
 
 **閉じる（☐ 承認）。** `show` の `seq` を見て、`SEQ=` に続けて手で打つ。`409 seq_mismatch` なら、読んだ後に新しい理由が足されている。読み直してから決める。`409 already_closed` はもう閉じている。
 

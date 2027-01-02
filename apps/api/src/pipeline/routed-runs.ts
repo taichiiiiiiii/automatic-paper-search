@@ -1,6 +1,7 @@
 // #1108 (design 57 §19.9.6, D-57-51 / D-57-52 / D-57-53): the internal,
 // unattended way to run ONE pair of Containers (the theme build A in candidate
-// mode on `shadow-0` and its verify run V, started together, on `shadow-1`).
+// mode on `shadow-0` and its verify run V, on `shadow-1`, which the caller starts
+// a little later: #1187).
 //
 // Reached only as the named entrypoint `RoutedRuns` of the pipeline Worker
 // (worker.ts), i.e. only by a Worker that declares a service binding with
@@ -18,7 +19,6 @@
 
 import { THEME_INPUT_PATTERN } from "@paperpilot/core/slug";
 import {
-  PIPELINE_INSTANCE,
   type PipelineEnv,
   type PipelineInstance,
   type PipelineRunSpec,
@@ -47,11 +47,18 @@ export const ROUTED_PAIRS_PER_DAY = 10;
 /**
  * #1150: the size is chosen per start (`durable_object` scheduling policy), so
  * A and V differ without a second class or application. A waits for upstream
- * APIs and keeps the default; V's G8 takes one vitest worker per vCPU, up to 4
+ * APIs and has 2 vCPU; V's G8 takes one vitest worker per vCPU, up to 4
  * (apps/pipeline containerGate.ts gateVitestWorkers).
+ * #1187: memory is billed by size and time, waiting included, and the largest
+ * measured peak is 1.94 GiB (V's gate with 4 workers), so both get 4 GiB.
  */
-const ROUTED_SOURCE_INSTANCE: PipelineInstance = PIPELINE_INSTANCE;
-const ROUTED_VERIFY_INSTANCE: PipelineInstance = "standard-4";
+const ROUTED_INSTANCES = {
+  "4gib": { a: "2cpu-4gib", v: "4cpu-4gib" },
+  /** The sizes before #1187: 8 GiB and 12 GiB, same vCPU and disk. */
+  standard: { a: "standard-3", v: "standard-4" },
+} as const satisfies Record<string, { a: PipelineInstance; v: PipelineInstance }>;
+/** The one line to change to go back: `"standard"`. */
+export const ROUTED_SIZES: keyof typeof ROUTED_INSTANCES = "4gib";
 /** theme-on-demand.yml's quick generate step after `--theme` (a test pins them equal). */
 export const ROUTED_THEME_ARGS = [
   "--depth",
@@ -140,14 +147,14 @@ export function routedSpecs(req: RoutedRequest): { a: PipelineRunSpec; v: Pipeli
     return { ...parsed.spec, slot, routed: { request_id: req.request_id } };
   };
   return {
-    a: spec(ROUTED_SOURCE_SLOT, ROUTED_SOURCE_INSTANCE, {
+    a: spec(ROUTED_SOURCE_SLOT, ROUTED_INSTANCES[ROUTED_SIZES].a, {
       runId: ids.a,
       lane: "quick",
       args: ["--theme", req.theme, ...ROUTED_THEME_ARGS],
       features: ROUTED_FEATURES,
       gate: { mode: "candidate", tip: req.tip, tree: req.tree },
     }),
-    v: spec(ROUTED_VERIFY_SLOT, ROUTED_VERIFY_INSTANCE, {
+    v: spec(ROUTED_VERIFY_SLOT, ROUTED_INSTANCES[ROUTED_SIZES].v, {
       runId: ids.v,
       lane: "background",
       args: [],
@@ -447,9 +454,14 @@ const CLAIM_ERRORS: readonly string[] = [
 /** startPipelineRun's words for "the slot is someone else's". */
 const BUSY_REASONS: readonly string[] = ["busy", "already_running", "booting", "stop_required"];
 
+/**
+ * Starts what is missing of the pair. #1187: with `part: "source"` only A (V's
+ * slot must be free all the same); the same request without it starts V then.
+ */
 export async function startRoutedPair(
   deps: RoutedDeps,
   raw: unknown,
+  part: "pair" | "source" = "pair",
 ): Promise<RoutedStarted | RoutedFailure> {
   const fail = (error: RoutedError, extra: FailureExtra = {}): RoutedFailure => ({
     ok: false,
@@ -513,6 +525,7 @@ export async function startRoutedPair(
       aStarted = r.started;
       aHeld = true;
     }
+    if (part === "source") return done(aStarted, false);
     const r = await verify.startRouted(specs.v, null);
     if (!r.ok) return refused("v", r.error, held());
     return done(aStarted, r.started);

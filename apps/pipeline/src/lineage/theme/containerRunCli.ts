@@ -104,7 +104,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { constants as osConstants, tmpdir } from "node:os";
+import { constants as osConstants, tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
@@ -114,7 +114,9 @@ import {
   type GateStages,
   parseCliTiming,
   parseGateStages,
+  parseRunUsage,
   type RunTiming,
+  type RunUsage,
 } from "@paperpilot/core/run-timing";
 import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
@@ -840,6 +842,62 @@ export function addGateStages(
   }
 }
 
+/** #1187: where each number is: cgroup v2, then v1. */
+const CGROUP_USAGE: Record<
+  keyof RunUsage,
+  ReadonlyArray<[file: string, re: RegExp, unit: number]>
+> = {
+  memory_peak_mib: [
+    ["memory.peak", /^(\d+)$/m, 2 ** 20],
+    ["memory/memory.max_usage_in_bytes", /^(\d+)$/m, 2 ** 20],
+  ],
+  memory_limit_mib: [
+    ["memory.max", /^(\d+)$/m, 2 ** 20],
+    ["memory/memory.limit_in_bytes", /^(\d+)$/m, 2 ** 20],
+  ],
+  cpu_ms: [
+    ["cpu.stat", /^usage_usec (\d+)$/m, 1_000],
+    ["cpuacct/cpuacct.usage", /^(\d+)$/m, 1_000_000],
+  ],
+  oom_kills: [
+    ["memory.events", /^oom_kill (\d+)$/m, 1],
+    ["memory/memory.oom_control", /^oom_kill (\d+)$/m, 1],
+  ],
+};
+
+/**
+ * #1187: this Container's own numbers so far; null where there is no cgroup to
+ * read (a Mac). Never throws: a run never fails for its measurement.
+ */
+export function readRunUsage(
+  read: (path: string) => string = (p) => readFileSync(p, "utf-8"),
+  machineBytes: number = totalmem(),
+): RunUsage | null {
+  const out: RunUsage = {};
+  for (const [field, places] of Object.entries(CGROUP_USAGE)) {
+    for (const [file, re, unit] of places) {
+      try {
+        const found = re.exec(read(`/sys/fs/cgroup/${file}`))?.[1];
+        if (found === undefined) continue;
+        out[field as keyof RunUsage] = Math.round(Number(found) / unit);
+        break;
+      } catch {
+        // not there: the next place, or no field
+      }
+    }
+  }
+  if (Object.keys(out).length === 0) return null;
+  // No limit of its own ("max", or v1's huge number): the machine's memory.
+  const machine = Math.round(machineBytes / 2 ** 20);
+  out.memory_limit_mib = Math.min(out.memory_limit_mib ?? machine, machine);
+  return parseRunUsage(out);
+}
+
+/** #1187: adds {@link readRunUsage} to the summary (private: /status and R2 only). */
+export function addRunUsage(summary: RunSummary, usage: RunUsage | null): void {
+  if (usage !== null) summary.timing = { ...summary.timing, usage };
+}
+
 /** #1037: the Worker's summary body cap (apps/api run-result.ts
  * `MAX_SUMMARY_BYTES`; a test pins them equal). A larger body is refused
  * whole (413/400), so the run would have no summary at all. */
@@ -849,7 +907,8 @@ export const RUN_SUMMARY_MAX_BYTES = 2048;
  * #1037: the summary as posted — unchanged when it fits
  * {@link RUN_SUMMARY_MAX_BYTES}; otherwise the observation-only parts go
  * first, newest first: the #1037 timing fields, then the CLI timing, then
- * all timing. Every other key (exit code, status, gate verdict, image code)
+ * the gate's times, then the usage (#1187: it says when memory ran out).
+ * Every other key (exit code, status, gate verdict, image code)
  * is never dropped. Does not change `summary`.
  */
 export function fitRunSummary(
@@ -874,9 +933,14 @@ export function fitRunSummary(
         ...(timing.gate_vitest_workers !== undefined
           ? { gate_vitest_workers: timing.gate_vitest_workers }
           : {}),
+        ...(timing.usage !== undefined ? { usage: timing.usage } : {}),
       },
     };
     if (fits(s2)) return s2;
+  }
+  if (timing.usage !== undefined) {
+    const s3: RunSummary = { ...rest, timing: { usage: timing.usage } };
+    if (fits(s3)) return s3;
   }
   return rest;
 }
@@ -1185,6 +1249,8 @@ export async function runVerify(
     gate?: (
       opts: Parameters<typeof import("./containerGate.js").runContainerVerifyGate>[0],
     ) => ReturnType<typeof import("./containerGate.js").runContainerVerifyGate>;
+    /** #1187 (tests): the Container's numbers. */
+    usage?: () => RunUsage | null;
   },
 ): Promise<number> {
   const write = deps.write ?? ((line: string) => process.stdout.write(line));
@@ -1227,6 +1293,7 @@ export async function runVerify(
     "stages_ms" in g ? g.stages_ms : undefined,
     "vitest_workers" in g ? g.vitest_workers : undefined,
   );
+  addRunUsage(summary, (deps.usage ?? readRunUsage)());
   write(
     `${RUN_VERIFY_LINE_PREFIX}${JSON.stringify({
       base: request === "invalid" ? null : request.tip,
@@ -1560,6 +1627,8 @@ export interface MainDeps {
   ) => Promise<TipPreparation | null>;
   /** #1052 (tests): this machine's int8 kernel (default: localKernel()). */
   kernel?: () => { kernel: string | null; cpu: string };
+  /** #1187 (tests): the Container's numbers (a theme build's; runVerify has its own). */
+  usage?: () => RunUsage | null;
 }
 
 export async function main(argv: readonly string[], deps: MainDeps = {}): Promise<number> {
@@ -1735,6 +1804,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
     process.stderr.write("container-run: candidate mode with a malformed T: no candidate\n");
   // #1027 (review M1): the digest this wrapper confirmed (image form only).
   if (imageCode !== null) summary.image_code = imageCode;
+  addRunUsage(summary, (deps.usage ?? readRunUsage)());
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {
     // #1052: the candidate's objects and draft before the summary (the DO

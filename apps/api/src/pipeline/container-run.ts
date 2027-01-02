@@ -5,8 +5,10 @@
 // ceiling) is unit-tested without the Workers runtime. `worker.ts` adapts
 // `ctx.container` / `ctx.exports` / `ctx.storage` to these.
 
+import type { RunUsage } from "@paperpilot/core/run-timing";
 import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
+  containerInstance,
   isCandidateGate,
   isCandidateVerifyGate,
   isNoCliGate,
@@ -17,6 +19,7 @@ import {
   type PipelineEnv,
   type PipelineFeatures,
   type PipelineInstance,
+  type PipelineInstanceSize,
   type PipelineRunSpec,
   type PipelineSlot,
   pipelineContainerEnv,
@@ -58,7 +61,7 @@ export interface ContainerControl {
     enableInternet: boolean;
     entrypoint: string[];
     env: Record<string, string>;
-    instance: PipelineInstance;
+    instance: string | PipelineInstanceSize;
     labels: Record<string, string>;
   }): void;
   monitor(): Promise<void>;
@@ -787,7 +790,7 @@ async function startLocked(
       enableInternet: false,
       entrypoint: pipelineEntrypoint(spec),
       env: built.env,
-      instance: spec.instance ?? PIPELINE_INSTANCE,
+      instance: containerInstance(spec.instance ?? PIPELINE_INSTANCE),
       labels: { run: spec.runId.slice(0, 64), lane: spec.lane },
     });
   } catch {
@@ -936,6 +939,8 @@ export interface PipelineStatusSummary {
   batch_sensitivity?: RunSummary["batch_sensitivity"];
   /** #884: the Container gate's verdict (a run started with `gate`). */
   gate_verdict?: RunSummary["gate_verdict"];
+  /** #1187: the Container's memory peak, size, CPU time and memory kills. */
+  usage?: RunUsage;
 }
 
 function endedByStop(run: PipelineRunRecord | null): boolean {
@@ -985,6 +990,7 @@ export async function pipelineStatus(deps: {
               ? { batch_sensitivity: s.batch_sensitivity }
               : {}),
             ...(s.gate_verdict !== undefined ? { gate_verdict: s.gate_verdict } : {}),
+            ...(s.timing?.usage !== undefined ? { usage: s.timing.usage } : {}),
           },
     r2: shadowStatus(run),
     release: releaseStatus(run),

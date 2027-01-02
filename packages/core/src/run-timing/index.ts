@@ -82,6 +82,20 @@ export const GATE_STAGES = ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"
 export type GateStage = (typeof GATE_STAGES)[number];
 export type GateStages = Partial<Record<GateStage, number>>;
 
+/**
+ * #1187: what the run's Container used, from its cgroup, read once right before
+ * the summary: the memory peak (page cache included), the size it really got,
+ * the CPU time of all its processes, and the processes the kernel killed for
+ * memory. A file that can not be read leaves its field out.
+ */
+export const RUN_USAGE_FIELDS = [
+  "memory_peak_mib",
+  "memory_limit_mib",
+  "cpu_ms",
+  "oom_kills",
+] as const;
+export type RunUsage = Partial<Record<(typeof RUN_USAGE_FIELDS)[number], number>>;
+
 export interface RunTiming {
   cli?: CliTiming;
   gate_stages_ms?: GateStages;
@@ -91,6 +105,8 @@ export interface RunTiming {
    * images: an older Worker's parser drops it, an older image sends none.
    */
   gate_vitest_workers?: number;
+  /** #1187: added later still; older Workers drop it, older images send none. */
+  usage?: RunUsage;
 }
 
 /** Larger than any run in ms or any request count: not a measurement. */
@@ -132,6 +148,10 @@ export function parseCliTiming(value: unknown): CliTiming | null {
   return { ...(phases !== null ? { phases_ms: phases } : {}), ...counters };
 }
 
+export function parseRunUsage(value: unknown): RunUsage | null {
+  return numbers(value, RUN_USAGE_FIELDS);
+}
+
 export function parseRunTiming(value: unknown): RunTiming | null {
   const v = object(value);
   if (v === null) return null;
@@ -139,10 +159,12 @@ export function parseRunTiming(value: unknown): RunTiming | null {
   const gate = parseGateStages(v.gate_stages_ms);
   const w = v.gate_vitest_workers;
   const workers = typeof w === "number" && Number.isInteger(w) && w >= 1 && w <= 64 ? w : null;
-  if (cli === null && gate === null && workers === null) return null;
+  const usage = parseRunUsage(v.usage);
+  if (cli === null && gate === null && workers === null && usage === null) return null;
   return {
     ...(cli !== null ? { cli } : {}),
     ...(gate !== null ? { gate_stages_ms: gate } : {}),
     ...(workers !== null ? { gate_vitest_workers: workers } : {}),
+    ...(usage !== null ? { usage } : {}),
   };
 }

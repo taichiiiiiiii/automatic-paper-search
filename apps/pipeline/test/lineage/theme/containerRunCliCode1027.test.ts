@@ -208,6 +208,14 @@ describe("#1027 U1: main passes the one code value to every gate form", () => {
   });
 });
 
+it("#1187: a theme build's summary carries the Container's own numbers", async () => {
+  const usage = { memory_peak_mib: 900, memory_limit_mib: 4_096, cpu_ms: 90_000, oom_kills: 0 };
+  const env = { ...FORMS.publish, [RUN_RESULT_URL_ENV]: URL_ };
+  const { root } = imageRoot();
+  await main([], { ...fakes([]), env, appRoot: root, usage: () => usage });
+  expect(summaryPosted()).toMatchObject({ timing: { usage } });
+});
+
 describe("#1027 review M1: prepareGateCode", () => {
   it("reports exactly once, POST without a body, and prints one line with the digest", async () => {
     const { root, digest } = imageRoot();
