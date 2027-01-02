@@ -28,17 +28,17 @@
 | 項目 | 値 |
 |---|---|
 | 学会カタログ | 14 学会、43,555 本。データの日付は 2026-06-28〜2027-01-01（`conferences.json`、2027-01-01 確認） |
-| テーマ | 21、合計 1,066 論文（公開 manifest `themes-manifest.json` の `paper_count` の合計。2026-10-29 時点は 10・444 論文）（2027-01-01 確認） |
-| 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2026-12-31T15:44:55Z） | 会議 14（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8 = 監査 `failed` 4 + `unavailable` 4、`unaudited` 6）、テーマ 21（すべて `ready`、監査済み 4・未監査 17）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2027-01-01 確認） |
+| テーマ | 22、合計 1,187 論文（公開 manifest `themes-manifest.json` の `paper_count` の合計。2026-10-29 時点は 10・444 論文）（2027-01-02 確認） |
+| 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2027-01-01T14:53:58Z） | 会議 14（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8 = 監査 `failed` 4 + `unavailable` 4、`unaudited` 6）、テーマ 22（すべて `ready`、監査済み 4・未監査 18）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2027-01-01 確認） |
 | 定期実行 | GitHub の `schedule` は `lighthouse`（週 1）・`prod-e2e`（週 1）の 2 本だけ（workflow 27 本。2026-12-28 確認）。Worker `paperpilot-themes` の cron（1 日 1 回、09:30 JST）が `regen-retry`（毎日）、月曜に `conference-watch`・`theme-feeds`、問題の集合が変わったときに `alert` を dispatch する（#711）。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に止めたまま（#245）で、dispatch のみ |
 | 秘密 | Worker: `GH_DISPATCH_PAT`（2026-12-26 に作り直し、2027-03-26 失効。runbook「運用: 秘密と期限」）。GitHub（2026-12-26 確認、`gh secret list` で名前だけ）: リポジトリに `PAPERPILOT_GROQ_API_KEY`・`PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`・`PAPERPILOT_PIPELINE_TOKEN`・`PAPERPILOT_INGEST_TOKEN`、environment `cloudflare-pages-deploy` に Cloudflare の 2 つ、environment `cloudflare-pipeline-deploy` に `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`。Gemini・Claude・Slack の鍵は未登録のまま（コードは任意扱い） |
 
 ### 1.3 いま利用者から見えるもの / 見えないもの
 
-- 見える（公開データと web の選別規則上）: 横断検索、学会別の一覧と論文詳細、仕組みのページ、テーマ系譜 21 件（品質表ですべて `ready`。監査済み 4・未監査 17 のバッジ付き）、テーマ依頼フォーム
+- 見える（公開データと web の選別規則上）: 横断検索、学会別の一覧と論文詳細、仕組みのページ、テーマ系譜 22 件（品質表ですべて `ready`。監査済み 4・未監査 18 のバッジ付き）、テーマ依頼フォーム
 - 会議系譜は品質表に `ready` の行があるが、トップの棚は種類ごとの対応条件でさらに絞る。2026-10-29 の時点で production の実表示までは確認していない
 
-**残る中心課題は、未監査の 17 テーマ（2027-01-01。2026-10-29 時点は 6）を人手監査するか、監査対象として採用しない判断を記録すること（R2-3、§5 の 2）。家系図（テーマ系譜）の本番表示は design 41 の本番レビュー 1・2 周目（#463、R2-62・63）で確認済み。**
+**残る中心課題は、未監査の 18 テーマ（2027-01-02。2026-10-29 時点は 6）を人手監査するか、監査対象として採用しない判断を記録すること（R2-3、§5 の 2）。家系図（テーマ系譜）の本番表示は design 41 の本番レビュー 1・2 周目（#463、R2-62・63）で確認済み。**
 
 ## 2. 設計方針
 
@@ -97,8 +97,8 @@
 |---|---|---|
 | R2-1 | 初期の失敗原因を監査項目ごとに洗い出す | 済み（2026-10-10 の途中経過。以後は新規テーマごとに品質表を確認） |
 | R2-2 | 機械的に直せる失敗を修正し、生成・公開前ゲートを整える | 初期修正済み。R2-35〜52 の継続的な生成品質・回復性改善は [41](41-lineage-publication-and-reliability.md) を参照 |
-| R2-3 | 人手監査のパイロットを行い、関係を根拠付きで fixture に記録する | 済み（監査済みテーマ 4 件）。未監査は 17 テーマ（2027-01-01。10-29 時点は 6）で、監査対象にするか要判断 |
-| R2-4 | 系譜ページとテーマ投稿フォームが本番で表示・動作することを確認 | 済み。本番レビュー 1・2 周目（#463、[41](41-lineage-publication-and-reliability.md) の R2-62・63）で家系図の表示を確認。投稿フォームは本番の Worker が受け付け中（`GET /api/health` の `accepting: true`、2026-12-26 確認） |
+| R2-3 | 人手監査のパイロットを行い、関係を根拠付きで fixture に記録する | 済み（監査済みテーマ 4 件）。未監査は 18 テーマ（2027-01-02。10-29 時点は 6）で、監査対象にするか要判断 |
+| R2-4 | 系譜ページとテーマ投稿フォームが本番で表示・動作することを確認 | 済み。本番レビュー 1・2 周目（#463、[41](41-lineage-publication-and-reliability.md) の R2-62・63）で家系図の表示を確認。投稿フォームは本番の Worker が 2027-01-02 17:16 JST から計画的に停止中（`GET /api/health` の `accepting: false`、KV `planned_pause` の印つき。#1204、オーナーの決定） |
 | R2-5 | 監査の手間を減らす: 機械分類の較正（`automated-calibrated-v1` の実測）を検討 | 方針の決定 |
 
 #### R2 の初期調査（2026-10-10、当時の状態）
@@ -117,7 +117,7 @@
 
 #### 現在の進捗（2026-12-29）
 
-- `lineage-quality-v1.json`（`as_of` 2026-12-31T15:44:55Z）は会議 14 件（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8・`unaudited` 6）、テーマ 21 件（すべて `ready`。監査済み 4・未監査 17）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 1,066 論文（21 テーマ。10-29 は 10 テーマ・444 論文）。
+- `lineage-quality-v1.json`（`as_of` 2027-01-01T14:53:58Z）は会議 14 件（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8・`unaudited` 6）、テーマ 22 件（すべて `ready`。監査済み 4・未監査 18）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 1,187 論文（22 テーマ。10-29 は 10 テーマ・444 論文）。
 - R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）。段階 3 の影（取り込みの影・ゲート・`cf/shadow` の公開）は稼働中（#964・#999）。段階 4（本番の公開を運用者の公開の仕事にだけ開く）は 2026-12-29 01:19 JST に #1084 の merge で開き、最初の本番公開（Federated Learning、25 論文・127 関係）を 02:12 に済ませた（D-57-41 ★a: Cloudflare の Publisher が develop に App の commit を足し、`pages.yml` が配る。#1082 のコメント）。練習 B は行わないと決めた（D-57-46。戻し方は git の revert）。手順は [57](57-cloudflare-stage3-ingest-gate-release.md)。フォームからの依頼を Cloudflare で作って公開まで進める経路（#1108、57 §19.9）は、2026-12-31 に名指しの 3 件（Meta-Learning・Image Super-Resolution・Domain Adaptation）で合格した。3 件目は無人で、依頼から 11 分 47 秒で見えた。オーナーの承認を受けて、同じ日の 23:34 JST に**新しいテーマの依頼を全部 Cloudflare に切り替えた**（鍵 `theme_route` は `cloudflare`。鍵が無い・読めない・形が違うときは GitHub）。切り替え後の最初の依頼 Knowledge Graph Embedding は、人の手なしで、受付から見えるまで 13 分 22 秒（`2b41d605`）。失敗したときの引き継ぎ・公開の後の拡張版・配信（`pages.yml`）は GitHub Actions のまま。
 - 定期実行は GitHub の `schedule` が `lighthouse`・`prod-e2e` の 2 本。Worker の cron（1 日 1 回）が `regen-retry`（毎日）、月曜に `conference-watch`（R3 の新しい回の検知）・`theme-feeds`（R4-3）、問題の集合が変わったときに `alert` を dispatch する（#711）。カタログの自動更新は無い（R3 の残り）。
 - 秘密は S2・OpenAlex・Groq の鍵と Pacer・pipeline・ingest のトークンが登録済み。`GH_DISPATCH_PAT` は 2026-12-26 に作り直し（2027-03-26 失効）。
