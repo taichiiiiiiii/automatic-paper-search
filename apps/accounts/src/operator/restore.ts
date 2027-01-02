@@ -265,6 +265,10 @@ export async function replayRestoreLog(
   if (ids.some((id) => final.users.includes(id))) {
     throw new RangeError("the log says that one of these administrators left");
   }
+  // Without it the next check would pass whatever the log says.
+  if (administrators.some((a) => !Number.isInteger(a.copied_at))) {
+    throw new RangeError("the copy has no time");
+  }
   const lost = log.filter((row) => row.kind === "role_removed");
   if (administrators.some((a) => lost.some((l) => l.target_id === a.id && l.at >= a.copied_at))) {
     throw new RangeError("one of these administrators lost the role after the copy was made");
@@ -441,8 +445,10 @@ export interface ChargeCopy {
 /**
  * Makes the counts what the copy says. First the rows that are there, then the
  * missing ones: the table refuses an upsert, because its guard against REPLACE
- * sees only an INSERT with a number that is taken. A copy older than the
- * restored moment is refused by the table where it would undo something.
+ * sees only an INSERT with a number that is taken.
+ *
+ * Use a copy newer than the restored moment, and do not run it after
+ * reopening: the table refuses only to take back a released count.
  */
 export async function restoreCharges(db: Db, copy: readonly ChargeCopy[]): Promise<void> {
   await needHashKeys(

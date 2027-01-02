@@ -492,6 +492,24 @@ describe("roles in the replay", () => {
     expect(await dump(world.db)).toEqual(before);
   });
 
+  it("nor is a copy that does not say when it was made", async () => {
+    const world = await newWorld();
+    const a = await joinAdmin(world, "sub-a");
+    await joinAdmin(world, "sub-b");
+    const stale = await copyAdministrators(world.db);
+    await role(world.db, a, "user");
+    const copy = await copyOf(world.db);
+    const before = await dump(world.db);
+    for (const copied_at of [undefined, null, "2027-01-02", Number.NaN]) {
+      const administrators = stale.map((s) => ({ ...s, copied_at: copied_at as number }));
+      await expect(
+        replayRestoreLog(world.db, { ...copy, administrators }),
+        String(copied_at),
+      ).rejects.toThrow(/no time/);
+    }
+    expect(await dump(world.db)).toEqual(before);
+  });
+
   it("everyone who gains or loses one is named in the record, once", async () => {
     const world = await newWorld();
     const old = await joinAdmin(world, "sub-old");

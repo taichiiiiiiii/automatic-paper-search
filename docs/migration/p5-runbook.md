@@ -2788,12 +2788,12 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 ```sh
 . ~/.hermes/scripts/node22.sh
 export ACCOUNTS_PRACTICE_ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
-pnpm --filter @paperpilot/accounts practice:d1
-pnpm --filter @paperpilot/accounts practice:clean
+pnpm --filter @paperpilot/accounts practice:d1; pnpm --filter @paperpilot/accounts practice:clean
 ```
 
+- 新しい移行を当てる時は、先に下の「移行を手で当てる」を流し、**`OK` が出た後に**だけ流す。
 - `practice:d1` は、全部のテストと、本物だけの確かめ。約 10 分。
-- `practice:clean` は、**必ず最後に**流す（`practice:d1` が途中で止まった時も）。空にして、移行を 2 回当て、行の数を見る。約 15 秒。
+- `practice:clean` は、**必ず最後に**流す。`;` でつないであるので、`practice:d1` が失敗しても続けて流れる。Ctrl+C で止めた時は、`practice:clean` だけを手で流す。空にして、移行を 2 回当て、行の数を見る。約 15 秒。
 - **1 つずつ流す。** 同じ DB を空にしながら使うので、2 つ同時には流さない。流している間は、ほかの端末でも wrangler を使わない。ログインの更新は前のものを無効にするので、2 つが同時に更新すると、この Mac がログアウトになりうる【推定】。
 - `practice:*` は、初めに 1 回だけ `wrangler auth token` でログインを読み（古ければここで更新し）、残りは全部それを使う。画面にも、wrangler の記録のファイル（`~/Library/Preferences/.wrangler/logs/`）にも書かない。途中で期限が切れて 401 になったら、もう一度流す。
 - `wrangler gave no token` で止まったら、ログインが切れている。`wrangler login` をしてから流し直す。**わけを調べるために `wrangler auth token` を手で流さない**（ログインの値が画面と記録のファイルに残る）。
@@ -2802,32 +2802,31 @@ pnpm --filter @paperpilot/accounts practice:clean
 
 ### 移行を手で当てる
 
-`apps/accounts` には wrangler の設定を置かない（本番の束に入らないことをテストで見ている）。作業用のフォルダーに `migrations/` を写し、次の `wrangler.json` を置いて、そこで流す。
-
-```json
-{"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"paperpilot-accounts-practice","database_id":"a33f5acf-16f2-4b7e-b23e-e1e10b71e177"}]}
-```
-
-`WR` は、リポジトリの `apps/api/node_modules/.bin/wrangler` の場所（リポジトリの一番上で 1 行目を流す）。1 行ずつ流す。
+`apps/accounts` には wrangler の設定を置かない（本番の束に入らないことをテストで見ている）。作業用のフォルダー（`$D`）に `migrations/` と、練習用の DB だけを書いた `wrangler.json` を置いて、そこで流す。リポジトリの一番上で流す。
 
 ```sh
+. ~/.hermes/scripts/node22.sh
 WR=$PWD/apps/api/node_modules/.bin/wrangler
 DB=paperpilot-accounts-practice
-$WR d1 info $DB --json
-$WR d1 migrations list $DB --remote
-$WR d1 migrations apply $DB --remote
+ID=a33f5acf-16f2-4b7e-b23e-e1e10b71e177
+D=$(mktemp -d)
+cp -R apps/accounts/migrations "$D/"
+printf '{"name":"accounts-practice","compatibility_date":"2026-04-21","d1_databases":[{"binding":"DB","database_name":"%s","database_id":"%s"}]}' "$DB" "$ID" > "$D/wrangler.json"
+(cd "$D" && "$WR" d1 info "$DB" --json | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(d.uuid===process.argv[1]&&d.name===process.argv[2]?0:1)' "$ID" "$DB" && "$WR" d1 time-travel info "$DB" --json && "$WR" d1 migrations list "$DB" --remote && "$WR" d1 migrations apply "$DB" --remote && "$WR" d1 migrations apply "$DB" --remote && echo OK) || echo STOP
 ```
 
-- `d1 info` は、書く前に毎回。`uuid` が上の ID でなければ止める。
-- `list` は、これから当たるもの。`apply` の 2 回目は `No migrations to apply`。
+- 名前か ID が違う時と、どれかが失敗した時は、そこで止まって `STOP` が出る。その先は流さない。
+- 途中に出る印（bookmark）を控える。
+- `apply` は、当てる前に聞いてくる。一覧が思ったものと違えば Ctrl+C で止める。2 回目は `No migrations to apply`。
 
 途中で失敗した移行は、その 1 本が全部取り消される（確かめた）。
 
 ### 時点の復元（Time Travel）
 
-変える前に、今の印（bookmark）を控える。
+上の `WR`・`DB`・`D` がある端末で流す。変える前に、今の印（bookmark）を控える。
 
 ```sh
+cd "$D"
 $WR d1 time-travel info $DB --json
 ```
 
