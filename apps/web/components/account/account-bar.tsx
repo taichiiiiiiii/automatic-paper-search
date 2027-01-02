@@ -80,7 +80,7 @@ export function AccountBar() {
             </ul>
           )}
         </nav>
-      ) : (
+      ) : /\/(login|welcome)\/$/.test(window.location.pathname) ? null : (
         <a className={styles.barLink} href={href("/login/")}>
           ログイン
         </a>
