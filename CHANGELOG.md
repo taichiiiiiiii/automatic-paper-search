@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — `pnpm-lock.yaml` に apps/accounts の行が無く、GitHub の公開の処理が止まりうる形（Refs #1195・#1198）
+
+- 行が無いと `pnpm install --frozen-lockfile` が lock を書き換え、昇格の処理が「許していない変更」として断る。行を足し、全部のパッケージに行があることをテストで見る。`apps/*/package.json` の変更でも image の検査を流す。
+
 ### Added — Container を起こす前に、費用の許しを取る（スイッチは切。Refs #1194・#1188・#1184）
 
 - 生成・検査・練習・運用者の起動が、どれも起こす前に同じ台帳へ「最悪の額」を取り置き、止まったと確かめてから実際の時間と CPU（測った値の 1.25 倍。測れなければ全部使ったとみなす）に直す。

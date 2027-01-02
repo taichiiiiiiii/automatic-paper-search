@@ -16,7 +16,7 @@ on:
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"
       - "package.json"
-      - "apps/pipeline/package.json"
+      - "apps/*/package.json"
       - "packages/core/**"
       - "apps/pipeline/src/lineage/theme/cli.ts"
       - "apps/pipeline/src/lineage/theme/containerRunCli.ts"
