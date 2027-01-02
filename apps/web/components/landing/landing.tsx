@@ -292,7 +292,7 @@ export function Landing({ initialConferences }: LandingProps = {}) {
         </ul>
         <p className={styles.sectionLinks}>
           <a href="/themes/">
-            テーマの一覧・依頼 <span aria-hidden="true">→</span>
+            テーマの一覧 <span aria-hidden="true">→</span>
           </a>
           <a href="/how-it-works/">
             線の色の意味 <span aria-hidden="true">→</span>

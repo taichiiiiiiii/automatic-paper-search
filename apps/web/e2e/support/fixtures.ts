@@ -43,6 +43,11 @@ interface Fixtures {
   /** Matched against `"<kind>: <text>"`; a matching problem is not
    * reported. Keep it as narrow as possible. */
   allowedProblems: RegExp;
+  /** #1204: every themes page reads the Worker's /api/health, which refuses
+   * the local test origin (CORS). Local runs answer it here with "accepting";
+   * a test's own `page.route` wins. Off in the request-flow integration
+   * suite, which has a real local Worker. */
+  stubApiHealth: boolean;
   /** The problems collected so far for this test (read-only use). */
   pageProblems: PageProblem[];
 }
@@ -112,13 +117,22 @@ function attach(
 
 export const test = base.extend<Fixtures & { _pageGuard: undefined }>({
   allowedProblems: [/(?!)/, { option: true }],
+  stubApiHealth: [!IS_REMOTE, { option: true }],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructuring pattern for the fixtures argument.
   pageProblems: async ({}, use) => {
     await use([]);
   },
   _pageGuard: [
     async (
-      { context, baseURL, allowedProblems, pageProblems, javaScriptEnabled, browserName },
+      {
+        context,
+        baseURL,
+        allowedProblems,
+        pageProblems,
+        javaScriptEnabled,
+        browserName,
+        stubApiHealth,
+      },
       use,
       testInfo,
     ) => {
@@ -134,6 +148,16 @@ export const test = base.extend<Fixtures & { _pageGuard: undefined }>({
           );
         });
       }, CSP_TAG);
+      if (stubApiHealth) {
+        await context.route(`${API_ORIGIN}/api/health`, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            headers: { "access-control-allow-origin": "*" },
+            body: JSON.stringify({ accepting: true, dispatch_mode: "dry-run" }),
+          }),
+        );
+      }
       if (IS_REMOTE) {
         await context.route(`${API_ORIGIN}/**`, async (route) => {
           const req = route.request();

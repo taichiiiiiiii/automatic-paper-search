@@ -172,7 +172,7 @@ describe("Landing (top page) interactions", () => {
     expect(list.textContent).toContain("学会カタログから論文を探せます");
     expect(
       within(shelf)
-        .getByRole("link", { name: /テーマの一覧・依頼/ })
+        .getByRole("link", { name: /テーマの一覧/ })
         .getAttribute("href"),
     ).toBe("/themes/");
     expect(

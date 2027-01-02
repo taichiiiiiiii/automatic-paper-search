@@ -96,6 +96,22 @@ const PAGES: Record<string, (page: Page) => Promise<void>> = {
     await theme.requestToggle.click();
     await expect(theme.requestThemeInput).toBeVisible();
   },
+  // #1204: the same panel while requests are paused.
+  "theme-request-paused": async (page) => {
+    await page.route(`${API_ORIGIN}/api/health`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ accepting: false, dispatch_mode: "dry-run" }),
+      }),
+    );
+    const theme = new ThemePage(page);
+    await theme.skipOnboarding();
+    await theme.goto(publishedThemes()[0]!.slug);
+    await theme.requestToggle.click();
+    await expect(page.locator('[data-theme-request="paused"]')).toBeVisible();
+  },
   "theme-timeline": async (page) => {
     const theme = new ThemePage(page);
     await theme.skipOnboarding();

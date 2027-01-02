@@ -118,6 +118,7 @@ function mockData(
   vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(ARTIFACT);
   vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
     accepting: false,
+    paused: true,
     freshOn: false,
   });
   vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue({
@@ -233,7 +234,7 @@ describe("ThemesClient page shell", () => {
     mockData();
     render(<ThemesClient />);
     await screen.findByRole("heading", { level: 1 });
-    const btn = screen.getByRole("button", { name: /新しいテーマを依頼/ });
+    const btn = screen.getByRole("button", { name: "新しいテーマの受付について" });
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("true");
@@ -249,7 +250,7 @@ describe("U10 request panel focus", () => {
     mockData();
     render(<ThemesClient />);
     await screen.findByRole("heading", { level: 1 });
-    const toggle = screen.getByRole("button", { name: /新しいテーマを依頼/ });
+    const toggle = screen.getByRole("button", { name: "新しいテーマの受付について" });
     fireEvent.click(toggle);
     return toggle;
   }

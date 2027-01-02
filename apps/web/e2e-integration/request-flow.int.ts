@@ -11,6 +11,7 @@ import { API_BASE } from "@paperpilot/core/site";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../e2e/support/fixtures";
 import { publishedThemes } from "../e2e/support/site";
+import { PAUSED_MESSAGE_JA, REQUEST_STATE_UNKNOWN_JA } from "../lib/themes-paused";
 import { FOREIGN_ORIGIN } from "./support/env";
 import { freshClientIp, mockGithub, resetWorld, setKv, uniqueTheme } from "./support/harness";
 
@@ -24,6 +25,12 @@ const API_CONSOLE =
 async function openRequestForm(page: Page, origin = "") {
   await page.goto(`${origin}/themes/`);
   await page.getByRole("button", { name: "＋ 新しいテーマを依頼" }).click();
+}
+
+/** #1204: the same button while requests are not accepted. */
+async function openPausedPanel(page: Page, origin = "") {
+  await page.goto(`${origin}/themes/`);
+  await page.getByRole("button", { name: "新しいテーマの受付について" }).click();
 }
 
 function themeInput(page: Page) {
@@ -287,8 +294,8 @@ test.describe("theme request flow (form -> Worker -> GitHub dispatch)", () => {
     page,
   }) => {
     await setKv("accepting", "false");
-    await openRequestForm(page);
-    await expect(page.getByText("現在、新しいテーマの受付を停止しています。")).toBeVisible();
+    await openPausedPanel(page);
+    await expect(page.getByText(PAUSED_MESSAGE_JA)).toBeVisible();
     await expect(themeInput(page)).toHaveCount(0);
 
     await setKv("accepting", "true");
@@ -297,8 +304,9 @@ test.describe("theme request flow (form -> Worker -> GitHub dispatch)", () => {
     await setKv("accepting", "false");
     await submit(page, uniqueTheme());
     const err = formStatus(page, "err");
-    await expect(err).toContainText("現在受付を一時停止しています");
-    await expect(err.getByRole("link", { name: "GitHub Issue で送信 →" })).toBeVisible();
+    await expect(err).toContainText(PAUSED_MESSAGE_JA);
+    // #1204: no other (public) way to send the same request while paused.
+    await expect(err.getByRole("link")).toHaveCount(0);
     const calls = await mockGithub.calls();
     expect(calls.dispatches).toEqual([]);
     expect(calls.manifestReads).toBe(0);
@@ -313,8 +321,8 @@ test.describe("a foreign origin", () => {
   test("cannot use the Worker: the form stays closed and a scripted POST is refused", async ({
     page,
   }) => {
-    await openRequestForm(page, FOREIGN_ORIGIN);
-    await expect(page.getByText("現在、新しいテーマの受付を停止しています。")).toBeVisible();
+    await openPausedPanel(page, FOREIGN_ORIGIN);
+    await expect(page.getByText(REQUEST_STATE_UNKNOWN_JA)).toBeVisible();
     await expect(themeInput(page)).toHaveCount(0);
 
     const result = await postFromPage(page, JSON.stringify({ theme: uniqueTheme() }));

@@ -737,6 +737,7 @@ describe("ThemesClient / PublicationNotice strongRelationCount wiring (#715)", (
     vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(ARTIFACT);
     vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
       accepting: false,
+      paused: true,
       freshOn: false,
     });
     vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue({

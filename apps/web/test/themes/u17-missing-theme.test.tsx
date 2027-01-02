@@ -106,7 +106,7 @@ function mockData(accepting: boolean, extraRows: QualityRow[] = []) {
   vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(ARTIFACT);
   const health = vi
     .spyOn(dataThemes, "fetchThemeApiState")
-    .mockResolvedValue({ accepting, freshOn: false });
+    .mockResolvedValue({ accepting, paused: !accepting, freshOn: false });
   vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue(null);
   vi.spyOn(themesFeed, "fetchThemeCodeLinks").mockResolvedValue(null);
   // #1163: the Worker does not have the theme either (and is not really asked).
@@ -199,16 +199,16 @@ describe("#521 U17: an unknown ?theme= slug", () => {
     expect(document.activeElement).toBe(panel);
   });
 
-  it("shows the existing paused notice in the panel when the Worker is not accepting", async () => {
+  it("#1204: does not offer the request while the Worker is not accepting", async () => {
     mockData(false);
     render(<ThemesClient />);
     await screen.findByRole("heading", { level: 1 });
-    fireEvent.click(
-      within(notice("does-not-exist")).getByRole("button", { name: /このテーマを依頼/ }),
-    );
-    const panel = await screen.findByRole("region", { name: "新しいテーマの依頼" });
-    expect(await within(panel).findByText(/新しいテーマの受付を停止しています/)).toBeTruthy();
-    expect(within(panel).queryByRole("textbox")).toBeNull();
+    await flush();
+    const box = notice("does-not-exist");
+    expect(box.textContent).toContain("代わりに表示中");
+    expect(within(box).queryByRole("button", { name: /依頼/ })).toBeNull();
+    expect(within(box).queryByRole("link")).toBeNull();
+    expect(within(box).getByRole("button", { name: "閉じる" })).toBeTruthy();
     expect(window.location.search).toBe("?theme=does-not-exist");
   });
 
