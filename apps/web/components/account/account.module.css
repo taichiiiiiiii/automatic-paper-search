@@ -379,7 +379,7 @@
   min-width: 14rem;
   overflow-wrap: anywhere;
 }
-.table tr[data-status="ready"] td[data-label="状態"],
+.table tr:not([data-status="failed"]) td[data-label="状態"],
 .table td[data-label="論文の数"],
 .table td[data-label="作った日"],
 .table thead th:nth-child(3) {
