@@ -604,14 +604,17 @@ describe("#1194: held at the worst case, settled when the stop is confirmed", ()
   });
 
   it("accepted work is not cut in half: V starts although the month filled up after A", async () => {
-    const w = world("enforce");
-    w.fillTo(0.13);
-    expect(await w.routed.startSource(reqOf(1))).toMatchObject({ ok: true });
-    // Nobody else gets V's share while A runs.
-    expect(await w.http("start", { ...op("op-1"), slot: "shadow-1" })).toMatchObject({
+    // Nobody else gets V's share while A runs: $0.33 would fit without it.
+    const x = world("enforce");
+    x.fillTo(0.4);
+    expect(await x.routed.startSource(reqOf(1))).toMatchObject({ ok: true });
+    expect(await x.http("start", { ...op("op-1"), slot: "shadow-1" })).toMatchObject({
       status: 429,
       body: { error: "cost_ceiling" },
     });
+    const w = world("enforce");
+    w.fillTo(0.13);
+    expect(await w.routed.startSource(reqOf(1))).toMatchObject({ ok: true });
     at(90_000);
     expect(await w.routed.start(reqOf(1))).toMatchObject({ ok: true, v: { started: true } });
   });
